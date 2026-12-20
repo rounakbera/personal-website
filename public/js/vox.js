@@ -50,51 +50,62 @@ export class Model {
 
 const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const UV = [[[0, 1, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 1, 0]]];
-const AO = [.55, .7, .86, 1];
+const AO = [.55, .7, .86, 1], AO8 = AO.map((v) => v * 255);
 const RAD = 6;
 export const STRIDE = 24;
+// the glow a light spreads about it: every offset within RAD of the light, and how much of its light reaches there
+const KER = (() => { const o = []; for (let X = -RAD; X <= RAD; X++) for (let Z = -RAD; Z <= RAD; Z++) for (let Y = -RAD; Y <= RAD; Y++) { const d = Math.sqrt(X * X + Y * Y + Z * Z); if (d < RAD) o.push(X, Y, Z, (1 - d / RAD) ** 2 / (1 + d * .6)); } return new Float32Array(o); })();
 
+// One quad per open face, four corners each, with corner shade (ambient occlusion), and glow from nearby lights baked in.
+// Works on a copy of the grid with a one-cell empty border, so no neighbour lookup needs a bounds check
 export function mesh(m, { glow = false, centre = false, floor = false } = {}) {
-  const { nx, ny, nz, c, e } = m, idx = (x, y, z) => (x * nz + z) * ny + y;
-  const solid = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && c[idx(x, y, z)] ? 1 : 0;
+  const { nx, ny, nz, c, e, id, an, ph } = m, idx = (x, y, z) => (x * nz + z) * ny + y;
+  const PY = ny + 2, PZ = nz + 2, SX = PZ * PY, P = new Uint8Array((nx + 2) * SX);
+  for (let x = 0; x < nx; x++) for (let z = 0; z < nz; z++) { const i = idx(x, 0, z), o = (x + 1) * SX + (z + 1) * PY + 1; for (let y = 0; y < ny; y++) if (c[i + y]) P[o + y] = 1; }
+  const step = DIRS.map(([x, y, z]) => x * SX + z * PY + y), su = UV.map(([U]) => U[0] * SX + U[2] * PY + U[1]), sv = UV.map(([, V]) => V[0] * SX + V[2] * PY + V[1]);
   let G = null;
   if (glow) {
-    G = new Float32Array(nx * ny * nz * 3);
+    G = new Float32Array(nx * ny * nz * 3); const n = KER.length;
     for (let x = 0; x < nx; x++) for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) {
-      const i = idx(x, y, z); if (e[i] < 90 || m.an[i] > 2 && m.an[i] !== 8) continue;
+      const i = idx(x, y, z); if (e[i] < 90 || an[i] > 2 && an[i] !== 8) continue;
       const col = c[i], k = e[i] / 255, r = (col >> 16 & 255) / 255 * k, g = (col >> 8 & 255) / 255 * k, b = (col & 255) / 255 * k;
-      for (let X = Math.max(0, x - RAD); X <= Math.min(nx - 1, x + RAD); X++) for (let Z = Math.max(0, z - RAD); Z <= Math.min(nz - 1, z + RAD); Z++) for (let Y = Math.max(0, y - RAD); Y <= Math.min(ny - 1, y + RAD); Y++) {
-        const d = Math.sqrt((X - x) ** 2 + (Y - y) ** 2 + (Z - z) ** 2); if (d >= RAD) continue;
-        const f = (1 - d / RAD) ** 2 / (1 + d * .6), j = idx(X, Y, Z) * 3; G[j] += r * f; G[j + 1] += g * f; G[j + 2] += b * f;
+      const near = x >= RAD && z >= RAD && y >= RAD && x < nx - RAD && z < nz - RAD && y < ny - RAD;
+      for (let t = 0; t < n; t += 4) {
+        const X = x + KER[t], Y = y + KER[t + 1], Z = z + KER[t + 2]; if (!near && (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz)) continue;
+        const f = KER[t + 3], j = ((X * nz + Z) * ny + Y) * 3; G[j] += r * f; G[j + 1] += g * f; G[j + 2] += b * f;
       }
     }
   }
-  let cap = 1 << 14, buf = new ArrayBuffer(cap * 4 * STRIDE), f = new Float32Array(buf), u = new Uint8Array(buf), q = 0;
-  const flips = [], cx = centre ? nx / 2 : -m.ox, cy = centre ? ny / 2 : -m.oy, cz = centre ? nz / 2 : -m.oz;
+  // count the open faces, so everything is written straight into buffers of the right size
+  let q = 0;
   for (let x = 0; x < nx; x++) for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) {
-    const i = idx(x, y, z), col = c[i]; if (!col) continue;
+    const o = (x + 1) * SX + (z + 1) * PY + y + 1; if (!P[o]) continue;
+    for (let d = 0; d < 6; d++) if (!P[o + step[d]] && !(floor && d === 3 && y === 0)) q++;
+  }
+  const buf = new ArrayBuffer(q * 4 * STRIDE), f = new Float32Array(buf), u = new Uint8Array(buf), ix = new Uint32Array(q * 6);
+  const cx = centre ? nx / 2 : -m.ox, cy = centre ? ny / 2 : -m.oy, cz = centre ? nz / 2 : -m.oz, ao = [0, 0, 0, 0];
+  let k6 = 0; q = 0;
+  for (let x = 0; x < nx; x++) for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) {
+    const o = (x + 1) * SX + (z + 1) * PY + y + 1; if (!P[o]) continue;
+    const i = idx(x, y, z), col = c[i], cr = col >> 16 & 255, cg = col >> 8 & 255, cb = col & 255, ei = e[i], ii = id[i], ai = an[i], pi = ph[i];
     for (let d = 0; d < 6; d++) {
-      const [dx, dy, dz] = DIRS[d]; if (solid(x + dx, y + dy, z + dz) || (floor && d === 3 && y === 0)) continue;
-      if (q === cap) { cap *= 2; const nb = new ArrayBuffer(cap * 4 * STRIDE); new Uint8Array(nb).set(u); buf = nb; f = new Float32Array(buf); u = new Uint8Array(buf); }
-      const [U, V] = UV[d], ax = x + dx, ay = y + dy, az = z + dz, ao = [];
+      const a0 = o + step[d]; if (P[a0] || (floor && d === 3 && y === 0)) continue;
+      const [dx, dy, dz] = DIRS[d], [U, V] = UV[d], ax = x + dx, ay = y + dy, az = z + dz, U1 = su[d], V1 = sv[d];
       let gr = 0, gg = 0, gb = 0;
-      if (G && ax >= 0 && ay >= 0 && az >= 0 && ax < nx && ay < ny && az < nz) { const j = idx(ax, ay, az) * 3; gr = G[j]; gg = G[j + 1]; gb = G[j + 2]; }
+      if (G && ax >= 0 && ay >= 0 && az >= 0 && ax < nx && ay < ny && az < nz) { const j = idx(ax, ay, az) * 3; gr = Math.min(255, G[j] * 120); gg = Math.min(255, G[j + 1] * 120); gb = Math.min(255, G[j + 2] * 120); }
+      let sum = 0;
       for (let k = 0; k < 4; k++) {
-        const a = k & 1, b = k >> 1, su = a ? 1 : -1, sv = b ? 1 : -1;
-        const s1 = solid(ax + su * U[0], ay + su * U[1], az + su * U[2]), s2 = solid(ax + sv * V[0], ay + sv * V[1], az + sv * V[2]);
-        const s3 = solid(ax + su * U[0] + sv * V[0], ay + su * U[1] + sv * V[1], az + su * U[2] + sv * V[2]);
-        const o = s1 && s2 ? 0 : 3 - s1 - s2 - s3; ao[k] = o;
-        const p = (q * 4 + k) * (STRIDE / 4), B = p * 4;
+        const a = k & 1, b = k >> 1, pu = a ? U1 : -U1, pv = b ? V1 : -V1;
+        const s1 = P[a0 + pu], s2 = P[a0 + pv], s3 = P[a0 + pu + pv], w = s1 && s2 ? 0 : 3 - s1 - s2 - s3; ao[k] = w; sum += AO[w];
+        const p = (q * 4 + k) * 6, B = p * 4;
         f[p] = x + (dx > 0 ? 1 : 0) + a * U[0] + b * V[0] - cx; f[p + 1] = y + (dy > 0 ? 1 : 0) + a * U[1] + b * V[1] - cy; f[p + 2] = z + (dz > 0 ? 1 : 0) + a * U[2] + b * V[2] - cz;
-        u[B + 12] = d; u[B + 13] = m.id[i]; u[B + 14] = m.an[i]; u[B + 15] = m.ph[i];
-        u[B + 16] = col >> 16 & 255; u[B + 17] = col >> 8 & 255; u[B + 18] = col & 255; u[B + 19] = AO[o] * 255;
-        u[B + 20] = Math.min(255, gr * 120); u[B + 21] = Math.min(255, gg * 120); u[B + 22] = Math.min(255, gb * 120); u[B + 23] = e[i];
+        u[B + 12] = d; u[B + 13] = ii; u[B + 14] = ai; u[B + 15] = pi; u[B + 16] = cr; u[B + 17] = cg; u[B + 18] = cb;
+        u[B + 20] = gr; u[B + 21] = gg; u[B + 22] = gb; u[B + 23] = ei;
       }
-      const fl = Math.round(ao.reduce((v, o) => v + AO[o], 0) / 4 * 255); for (let k = 0; k < 4; k++) u[(q * 4 + k) * STRIDE + 19] = fl;
-      flips.push(ao[0] + ao[3] < ao[1] + ao[2]); q++;
+      const fl = Math.round(sum / 4 * 255); for (let k = 0; k < 4; k++) u[(q * 4 + k) * STRIDE + 19] = fl;
+      const v = q * 4; if (ao[0] + ao[3] < ao[1] + ao[2]) { ix[k6] = v; ix[k6 + 1] = v + 1; ix[k6 + 2] = v + 2; ix[k6 + 3] = v + 1; ix[k6 + 4] = v + 3; ix[k6 + 5] = v + 2; } else { ix[k6] = v; ix[k6 + 1] = v + 1; ix[k6 + 2] = v + 3; ix[k6 + 3] = v; ix[k6 + 4] = v + 3; ix[k6 + 5] = v + 2; }
+      k6 += 6; q++;
     }
   }
-  const ix = new Uint32Array(q * 6);
-  for (let k = 0; k < q; k++) ix.set(flips[k] ? [0, 1, 2, 1, 3, 2].map((v) => v + k * 4) : [0, 1, 3, 0, 3, 2].map((v) => v + k * 4), k * 6);
-  return { data: new Uint8Array(buf, 0, q * 4 * STRIDE), ix };
+  return { data: u, ix };
 }

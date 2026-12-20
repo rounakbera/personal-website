@@ -10,7 +10,7 @@
 # the page: only its own files run, with no inline scripts or styles and nothing from elsewhere. Cloudflare Web Analytics (injected
 # by Cloudflare for browsers) loads its beacon from static.cloudflareinsights.com and reports to /cdn-cgi/rum on this domain (or cloudflareinsights.com).
 /
-  Content-Security-Policy: default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; style-src 'self'; img-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 # the résumé is fetched only when its button is clicked, and stays out of search results (name only, see AGENTS.md)
 /rounakbera_resume.pdf

@@ -1,18 +1,41 @@
-import { mesh, rng, hash, lerp, mix, clamp, smooth, hex } from './vox.js';
+import { Model, rng, hash, lerp, mix, clamp, smooth, hex } from './vox.js';
+import { choose, makeWorld, makeFixed } from './make.js';
 import { Renderer, M4 } from './gl.js';
-import { WORLDS, moverModel, cloudModel, rockModel, sunModel, moonModel, speckPaths, ruinPal, SEA_PAL, alienPal } from './worlds.js';
-import { CITY, cityPal, shipModel } from './city.js';
+import { WORLDS, speckPaths, ruinPal, SEA_PAL, alienPal } from './worlds.js';
+import { CITY, cityPal } from './city.js';
 import { RUINS } from './ruins.js';
-import { headModel, nameModel, iconModel, signModel, shuffleModel, SHUF, NAME_W, NAME, ICON_D } from './head.js';
+import { SHUF, NAME_W, NAME, ICON_D } from './head.js';
 
-const $ = (s) => document.querySelector(s), cv = $('#world'), R = Renderer(cv), TAU = Math.PI * 2, Q = Math.SQRT1_2, SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const $ = (s) => document.querySelector(s), cv = $('#world');
+// Browser toolbars. Everything is laid out in the visible area with the toolbars showing (vw by vh, 100svh), and the canvas carries on
+// past it, under the toolbars: the same view, only more of it. So hiding a toolbar uncovers more of the world and resizes nothing.
+// Safari 26 on iPhone draws page pixels behind its bars only when the page is scrolled, and never draws fixed elements there. So in that
+// browser (html.bleed) the page is a little taller than the screen and parked at a scroll offset (TB) that the visitor can't change, with the
+// canvas in its flow, from TB px above the visible top to BB px below the bottom with the toolbar hidden (100lvh)
+const BLEED = CSS.supports('-webkit-touch-callout: none') && CSS.supports('font: -apple-system-body') && !navigator.standalone, TB = 80, BB = 160;
+const probe = (h) => { const d = document.createElement('div'); d.style.cssText = `position:fixed;top:0;left:0;width:0;height:${h};visibility:hidden;pointer-events:none`; document.body.append(d); return d; }, svh = probe('100svh'), lvh = probe('100lvh');
+if (BLEED) { document.documentElement.classList.add('bleed'); document.documentElement.style.setProperty('--off', TB + 'px'); }
+// the canvas's size in art pixels: px, the visible width and rows (w, h), and view, the rows drawn over and under them (see onCanvas)
+const sizes = () => {
+  const full = Math.max(innerHeight, lvh.offsetHeight), seen = Math.min(innerHeight, svh.offsetHeight || innerHeight), dpr = Math.max(1, devicePixelRatio || 1);
+  const p = Math.max(1, Math.round(Math.min(innerWidth / 190, seen / 280) * dpr - .15) / dpr), w = Math.ceil(innerWidth / p), h = Math.ceil(seen / p);
+  return { full, seen, px: p, w, h, view: { above: BLEED ? Math.ceil(TB / p) : 0, rows: h, below: Math.ceil((full - seen + (BLEED ? BB : 0)) / p) } };
+};
+// the canvas gets its size before its graphics context exists: resizing it later waits for everything the graphics process has queued
+{ const z = sizes(); cv.width = z.w; cv.height = z.view.above + z.h + z.view.below; }
+const R = Renderer(cv), TAU = Math.PI * 2, Q = Math.SQRT1_2;
 const L3 = (c) => c.map((v) => (v / 255) ** 2.2), hx = (h) => hex(h).map((v) => v / 255);
 
-/* ---------- what to show: #world, optionally -seed21 and a look: -winter, -greece, -frost, -dusk ---------- */
-const st = { world: 'island', seed: 1 + Math.floor(Math.random() * 99999) };
-// the island follows the real season; the other worlds have looks of their own, picked at random on arrival
-const LOOK = Object.fromEntries(Object.entries(WORLDS).map(([k, w]) => [k, k === 'island' ? SEASONS[(Math.floor(((new Date().getMonth() + 1) % 12) / 3) + 3) % 4] : w.looks[Math.floor(Math.random() * w.looks.length)][0]])), look = () => LOOK[st.world];
-for (const p of location.hash.slice(1).split('-')) { if (WORLDS[p]) st.world = p; else if (Object.keys(WORLDS).some((k) => WORLDS[k].looks.some(([q]) => q === p) && (LOOK[k] = p))) continue; else if (/^seed\d+$/.test(p)) st.seed = +p.slice(4); }
+/* ---------- what to show: #world, optionally -seed21 and a style: -winter, -greece, -frost, -dusk (choose() in make.js) ---------- */
+const first = { hash: location.hash, seed: 1 + Math.floor(Math.random() * 99999), rnd: [0, 0, 0, 0].map(Math.random) };
+const { st, LOOK } = choose(first.hash, first.seed, first.rnd), look = () => LOOK[st.world];
+// a helper thread builds each next world (js/worker.js); it's started once the first world is on screen, and if it can't be, or
+// fails, the world is built here instead
+let helper = null, asked = 0; const waiting = new Map();
+const startHelper = () => { try { helper = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); } catch { return; }
+  helper.onmessage = ({ data }) => { const p = waiting.get(data.id); waiting.delete(data.id); if (data.error) p?.no(Error(data.error)); else p?.ok(data.out); };
+  helper.onerror = (e) => { e.preventDefault(); helper = null; for (const p of waiting.values()) p.no(Error('helper failed')); waiting.clear(); }; };
+const ask = (job) => new Promise((ok, no) => { if (!helper) return no(Error('no helper')); const id = ++asked; waiting.set(id, { ok, no }); helper.postMessage({ id, job }); }).catch(() => makeWorld(job).out);
 
 // every world keeps the hour that suits it. LIGHT: how its light falls, as [right, up, toward the visitor] in the opening view
 const HOUR = { island: 15, desert: 7.4, alien: 11, city: 11 }, LIGHT = { island: [.5, .95, .5], desert: [-.75, .62, .5], alien: [-.45, .9, .5], city: [-.35, .9, .5] };
@@ -31,26 +54,31 @@ const sky = (t, world, look) => {
 
 /* ---------- fixed models ---------- */
 const neon = (l) => { const P = CITY[l]; return P ? new Float32Array([P.a, P.b, P.c, P.t[2]].flatMap((h) => hex(h).map((v) => v / 255))) : new Float32Array(12); };
-const up = (m, o) => R.upload(mesh(m, o));
-const head = up(headModel()), headB = up(headModel(true)), name = up(nameModel(), { centre: true }), sun = up(sunModel()), sunRed = up(sunModel('#f77622')), giant = up(moonModel(true));
-const LINKS = [['github', 'GitHub'], ['linkedin', 'LinkedIn'], ['scroll', 'Résumé'], ['mail', 'Email']].map(([k, label], i) => ({ k, label, i, ...(() => { const m = iconModel(k); return { mesh: up(m, { centre: true }), w: m.nx, h: m.ny }; })(), el: $(`[data-link="${k}"]`), hov: 0, tip: 0, a: 0, spin: 0 }));
+// the head, icons and the first world are built while the browser compiles the shaders (they're only started above), then wait for them
+const F = makeFixed().out, O1 = makeWorld({ first }).out; await R.ready();
+const up = (g) => R.upload(g);
+const head = up(F.head), headB = up(F.headB), name = up(F.name), sun = up(F.sun), sunRed = up(F.sunRed), giant = up(F.giant);
+const LINKS = [['github', 'GitHub'], ['linkedin', 'LinkedIn'], ['scroll', 'Résumé'], ['mail', 'Email']].map(([k, label], i) => ({ k, label, i, mesh: up(F.icons[k]), w: F.icons[k].nx, h: F.icons[k].ny, el: $(`[data-link="${k}"]`), hov: 0, tip: 0, a: 0, spin: 0 }));
 // the shuffle button lives beside the name; HITS is everything that can be pressed
-const MIX = { k: 'shuffle', mesh: up(shuffleModel(), { centre: true }), el: $('[data-link="shuffle"]'), hov: 0, tip: 0, a: 0, spin: 0 }, HITS = [...LINKS, MIX];
+const MIX = { k: 'shuffle', mesh: up(F.icons.shuffle), el: $('[data-link="shuffle"]'), hov: 0, tip: 0, a: 0, spin: 0 }, HITS = [...LINKS, MIX];
 
 /* ---------- the current world ---------- */
-let dirty = true, W = null, intro = 0, leaving = false, clouds = [], mover = null;
-const build = () => {
+let builds = 0, dirty = true, W = null, intro = 0, leaving = false, clouds = [], mover = null;
+// o: a world as makeWorld() gives it
+const build = (o) => {
   if (W) { W.mesh.free(); W.water.free(); clouds.forEach((c) => c.mesh.free()); mover?.free(); }
-  const D = WORLDS[st.world], w = D.build(st.seed, look());
-  W = { ...w, D, world: st.world, look: look(), mesh: up(w.m, { glow: true, floor: true }), water: R.uploadWater(w.cells), vox: w.m, pal: R.palOf({ desert: ruinPal, island: () => SEA_PAL, alien: alienPal, city: cityPal }[st.world](look())) }; delete W.m; W.vox.e = W.vox.an = W.vox.ph = null;
-  const sp = D.specks?.(look()), paths = sp && sp[0] !== 6 && sp[0] !== 1 && speckPaths(sp[0], sp[1], sp[3], W.vox, st.seed, D.sea, 74); W.specks = paths ? { uKind: sp[0], n: sp[1], uSz: sp[2] } : null; if (paths) R.uploadSpecks(paths);
-  const r = rng(st.seed + 77);
+  const D = WORLDS[o.world];
+  W = { marks: o.marks, P: o.P, mover: o.mover, path: o.path, seed: o.seed, id: ++builds, D, world: o.world, look: o.look, mesh: up(o.mesh), water: R.uploadWater(o.water), vox: Object.assign(Object.create(Model.prototype), o.vox), pal: R.palOf({ desert: ruinPal, island: () => SEA_PAL, alien: alienPal, city: cityPal }[o.world](o.look)) };
+  W.specks = o.specks && { uKind: o.specks.uKind, n: o.specks.n, uSz: o.specks.uSz }; if (o.specks) R.uploadSpecks(o.specks.paths);
+  const r = rng(o.seed + 77);
   // what hangs in the air: clouds over the island, asteroids about the alien world, airships about the city. One off to each side, and a third, behind, for phones, where the sides are out of frame
   const hang = (mesh, a, rad, y, s, spin) => ({ mesh, a: a + (r() - .5) * .25, rad, y: y + r() * 2, s, spin, p: r() * TAU });
-  clouds = D.nCloud ? [[1.25, 48, 32], [-1.35, 52, 28], [-.35, 44, 21]].map((v, i) => hang(up(cloudModel(st.seed + i * 31)), ...v, .9, 0)) : st.world === 'alien' ? [[1.2, 47, 1, 3.4, .09], [-1.25, 50, 33, 5.4, -.06], [.25, 46, 25, 3, .08]].map(([a, d, y, size, sp], i) => hang(up(rockModel(st.seed + i * 17, size, w.P.a)), a, d, y, 1, sp)) : st.world === 'city' ? [[1.2, 50, 26, .62], [-1.3, 54, 12, .8], [.3, 48, 25, .42]].map(([a, d, y, s], i) => hang(up(shipModel(st.seed + i, w.P)), a, d, y, s, 0)) : [];
-  mover = w.mover ? up(moverModel(w.mover, w.P, look())) : null;
+  clouds = D.nCloud ? [[1.25, 48, 32], [-1.35, 52, 28], [-.35, 44, 21]].map((v, i) => hang(up(o.hang[i]), ...v, .9, 0)) : o.world === 'alien' ? [[1.2, 47, 1, .09], [-1.25, 50, 33, -.06], [.25, 46, 25, .08]].map(([a, d, y, sp], i) => hang(up(o.hang[i]), a, d, y, 1, sp)) : o.world === 'city' ? [[1.2, 50, 26, .62], [-1.3, 54, 12, .8], [.3, 48, 25, .42]].map(([a, d, y, s], i) => hang(up(o.hang[i]), a, d, y, s, 0)) : [];
+  mover = o.moverMesh ? up(o.moverMesh) : null;
 };
-const go = (o) => { Object.assign(st, o); leaving = true; };
+// the next world is built by a helper while the one on screen sinks away; next holds it once it's ready
+let next = null, ticket = 0;
+const go = (o) => { Object.assign(st, o); leaving = true; next = null; const t = ++ticket, job = { world: st.world, seed: st.seed, look: look() }; ask(job).then((w) => { if (t === ticket) next = w; }); };
 
 /* ---------- camera ---------- */
 const FOV = .42, YAW0 = Math.PI / 4 - .2, FACE = YAW0 + .16, cam = { yaw: YAW0 - .9, pitch: .12, vy: 0, vp: 0, zoom: 1, dist: 200, ty: 24, idle: 0, to: { t: 0, yaw: YAW0 - .9, pitch: .12, end: YAW0 } };
@@ -58,25 +86,16 @@ let vw = 1, vh = 1, narrow = false, G = { y: 52 }, SKY = null, glide = null;
 const eyeAt = (yaw, pitch, d, ty) => [Math.sin(yaw) * Math.cos(pitch) * d, ty + Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d];
 const vpAt = (eye, ty) => { const p = M4.persp(FOV, vw / vh, 8, 900); return M4.mul(p, M4.look(eye, [0, ty, 0])); };
 let px = 3, real = 0; const ZOOM0 = .6;   // the furthest out it zooms
-// Browser toolbars. Everything is laid out in the visible area with the toolbars showing (vw by vh, 100svh), and the canvas carries on
-// past it, under the toolbars: the same view, only more of it. So hiding a toolbar uncovers more of the world and resizes nothing.
-// Safari 26 on iPhone draws page pixels behind its bars only when the page is scrolled, and never draws fixed elements there. So in that
-// browser (html.bleed) the page is a little taller than the screen and parked at a scroll offset (TB) that the visitor can't change, with the
-// canvas in its flow, from TB px above the visible top to BB px below the bottom with the toolbar hidden (100lvh)
-const BLEED = CSS.supports('-webkit-touch-callout: none') && CSS.supports('font: -apple-system-body') && !navigator.standalone, TB = 80, BB = 160;
-const probe = (h) => { const d = document.createElement('div'); d.style.cssText = `position:fixed;top:0;left:0;width:0;height:${h};visibility:hidden;pointer-events:none`; document.body.append(d); return d; }, svh = probe('100svh'), lvh = probe('100lvh');
-if (BLEED) { document.documentElement.classList.add('bleed'); document.documentElement.style.setProperty('--off', TB + 'px'); }
 let view = { above: 0, rows: 1, below: 0 }, fitted = '';   // in art pixels: the visible rows, and how many more are drawn over and under them
 // the same picture on the taller canvas
 const onCanvas = (m) => { const { above, rows, below } = view, H = above + rows + below, o = m.slice(); for (let i = 0; i < 4; i++) o[i * 4 + 1] = m[i * 4 + 1] * rows / H + m[i * 4 + 3] * (below - above) / H; return o; };
 const fit = (ease) => {
-  const full = Math.max(innerHeight, lvh.offsetHeight), seen = Math.min(innerHeight, svh.offsetHeight || innerHeight), now = [innerWidth, seen, full, devicePixelRatio].join(); if (!ease && now === fitted) return; fitted = now;
+  const z = sizes(), { full, seen } = z, now = [innerWidth, seen, full, devicePixelRatio].join(); if (!ease && now === fitted) return; fitted = now;
   vw = innerWidth; vh = seen; narrow = vw / vh < .8; const D = W.D, was = SKY && { ...SKY, dist: cam.dist, ty: cam.ty };
   // the portrait, name and icons are counted in art pixels, so the art pixel sets how big they are: it follows whichever of width and height is scarcer,
   // which keeps everything in proportion to the land. It's a whole number of the screen's own pixels; the canvas is drawn small and scaled up with hard edges
   const dpr = Math.max(1, devicePixelRatio || 1), wide = smooth(.7, 1.3, vw / vh), fs = lerp(.78, .88, wide);   // wide: 0 upright to 1 on its side; fs: the portrait against the lettering
-  px = Math.max(1, Math.round(Math.min(vw / 190, vh / 280) * dpr - .15) / dpr); const w = Math.ceil(vw / px), h = Math.ceil(vh / px);
-  view = { above: BLEED ? Math.ceil(TB / px) : 0, rows: h, below: Math.ceil((full - vh + (BLEED ? BB : 0)) / px) }; const all = view.above + h + view.below; R.size(w, all); cv.style.width = w * px + 'px'; cv.style.height = all * px + 'px'; cv.style.top = -view.above * px + 'px';
+  px = z.px; const { w, h } = z; view = z.view; const all = view.above + h + view.below; R.size(w, all); cv.style.width = w * px + 'px'; cv.style.height = all * px + 'px'; cv.style.top = -view.above * px + 'px';
   const bar = 48 / vh, r = lerp(27, 36, wide), lo = -1 + bar * (D.low < -10 ? .55 : 1); const tall = Math.max(21, ...W.marks.map((p) => p.y + p.h + 8)) + 10; let d = 120, ty = 14;   // tall: the highest icon's top, which has to clear the portrait
   // the portrait keeps its size on screen, so the land fits beneath it and it hangs just under the top edge
   const face = 34 * fs * 2 * px, gap = lerp(vh * .07, px * 8, wide), top1 = 1 - 2 * (gap + face + lerp(vh * .08, 4, wide)) / vh;
@@ -142,8 +161,8 @@ for (const l of HITS) { l.el.style.pointerEvents = 'none'; l.el.addEventListener
 // the address is never written out: it's put together from the name when asked for
 // hover labels: little signs in the world, over each icon. The middle of one is high enough to clear the icon at its biggest
 const SIGN_S = 1.1, signY = (l, s) => W.marks[l.i].y + W.marks[l.i].h + 5.2 + (l.h / 2 * 1.25 + 5 + l.label.h / 2 * SIGN_S) * s;
-const signOf = (t, ...c) => { const m = signModel(t, ...c); return { mesh: up(m, { centre: true }), w: m.nx, h: m.ny, text: t }; };
-for (const l of LINKS) l.label = signOf(l.label, '#ead4aa', '#181425');
+const signOf = (t) => { const g = F.signs[t]; return { mesh: up(g), w: g.nx, h: g.ny, text: t }; };
+for (const l of LINKS) l.label = signOf(l.label);
 // the answer hangs over the icon as a sign of its own, facing whichever way the icon does
 const MAIL = LINKS[3], SIGN = Object.fromEntries([['ok', 'Copied!'], ['no', 'Failed']].map(([k, t]) => [k, signOf(t)])); MAIL.tag = 0;
 const say = (k) => { MAIL.said = k; if (k) { MAIL.sign = SIGN[k]; MAIL.left = 2.6; MAIL.hush = 4; MAIL.tip = 0; } $('#status').textContent = k ? SIGN[k].text : ''; dirty = true; };
@@ -171,7 +190,7 @@ let tinted = ''; const tint = (c) => { const s = `rgb(${c.map(Math.round)})`; if
 const SLOW = .315;   // how much of the turn the far sky follows
 const frame = (ms) => {
   requestAnimationFrame(frame); const dt = Math.min(.05, (ms - last) / 1000 || .016); last = ms; real += dt; T = Math.floor(real * 10) / 10; if (document.hidden) return;
-  if (leaving) { intro -= dt * 1.9; if (intro <= 0) { intro = 0; leaving = false; const old = W.D.pitch, w0 = W.world; S0 = skyNow; build(); swap = w0 !== W.world ? 1 : 0; if (!ptr.size) cam.to = { t: real, yaw: cam.yaw, pitch: cam.pitch, end: cam.yaw, up: clamp(cam.pitch + W.D.pitch - old, ...W.D.pit), len: 1 }; fit(true); } } else intro = Math.min(1, intro + dt * .62);
+  if (leaving) { intro = Math.max(0, intro - dt * 1.9); if (intro === 0 && next) { leaving = false; const old = W.D.pitch, w0 = W.world; S0 = skyNow; build(next); next = null; swap = w0 !== W.world ? 1 : 0; if (!ptr.size) cam.to = { t: real, yaw: cam.yaw, pitch: cam.pitch, end: cam.yaw, up: clamp(cam.pitch + W.D.pitch - old, ...W.D.pit), len: 1 }; fit(true); } } else intro = Math.min(1, intro + dt * .62);
   // everything on screen belongs to the world being shown (W) until it has gone; only then does the sky turn into the next one's
   let S = sky(HOUR[W.world], W.world, W.look); const turn = S0 ? smooth(0, .45, intro) : 1; if (S0) { const n = S; S = { A: mix(S0.A, n.A, turn), B: mix(S0.B, n.B, turn), C: mix(S0.C, n.C, turn), L: lerp(S0.L, n.L, turn), W: lerp(S0.W, n.W, turn) }; if (turn === 1 && !leaving) S0 = null; } skyNow = S; tint(S.A); const night = 1 - S.L;
   if (glide) { const e = smooth(0, 1, real - glide.t), { was: a, now: b } = glide; for (const k of ['dist', 'ty']) cam[k] = lerp(a[k], b[k], e); for (const k of ['hc', 'ns']) SKY[k] = lerp(a[k], b[k], e); for (const k of ['hp', 'np']) SKY[k] = mix(a[k], b[k], e); if (e === 1) glide = null; }
@@ -195,7 +214,7 @@ const frame = (ms) => {
   if (mover && intro > .6) {
     const s = smooth(.6, 1, intro);
     if (W.mover === 'boat') { const q = T * .05 + st.seed, p = (q) => { const k = 29 / (Math.abs(Math.cos(q)) ** 6 + Math.abs(Math.sin(q)) ** 6) ** (1 / 6); return [Math.cos(q) * k, Math.sin(q) * k]; }, A = p(q), B = p(q + .04); objs.push({ mesh: mover, m: M4.trs([A[0], 1.4 + Math.round(Math.sin(T * 1.3) * 2) * .2, A[1]], -Math.atan2(B[1] - A[1], B[0] - A[0]), s * .9, 0, 0) }); }
-    else if (W.mover === 'felucca') { const u = (T * .022 + .35) % 1, sx = lerp(-29, 29, u); let x = sx * Q, z = sx * Q; for (let i = 0; i < 4; i++) { const r = W.river(x, z); x -= r.a * Q * .5; z += r.a * Q * .5; } objs.push({ mesh: mover, m: M4.trs([x, 1.4, z], -Math.PI / 4, s * .8 * smooth(.06, .16, u) * smooth(.94, .84, u)) }); }
+    else if (W.mover === 'felucca') { const u = (T * .022 + .35) % 1, k = u * 256, k0 = Math.min(255, k | 0), f = k - k0, x = lerp(W.path[k0 * 2], W.path[k0 * 2 + 2], f), z = lerp(W.path[k0 * 2 + 1], W.path[k0 * 2 + 3], f); objs.push({ mesh: mover, m: M4.trs([x, 1.4, z], -Math.PI / 4, s * .8 * smooth(.06, .16, u) * smooth(.94, .84, u)) }); }
     else if (W.mover === 'cars') for (let i = 0; i < 4; i++) {   // four fly round the block in their own lanes, two each way
       const way = i & 1 ? -1 : 1, q = way * T * (.1 + i * .015) + i * 1.7 + st.seed, at = (q) => { const k = [31, 33, 30, 34][i] / (Math.abs(Math.cos(q)) ** 5 + Math.abs(Math.sin(q)) ** 5) ** .2; return [Math.cos(q) * k, Math.sin(q) * k]; }, a = at(q), b = at(q + .04 * way); objs.push({ mesh: mover, m: M4.trs([a[0], [9, 14, 4, 18][i], a[1]], -Math.atan2(b[1] - a[1], b[0] - a[0]), s * .75) });
     }
@@ -242,12 +261,12 @@ const frame = (ms) => {
     cast = { eye, name: icons[icons.length - 1], r: [f[0], f[4], f[8]], u: [f[1], f[5], f[9]], f: [-f[2], -f[6], -f[10]], icons, boxes: objs.flatMap((o) => clouds.some((c) => c.mesh === o.mesh) ? [W.world === 'alien' ? box(o, [-4, -4, -4], [4, 4, 4]) : W.world === 'city' ? box(o, [-11, -5, -4], [11, 4, 4]) : box(o, [-6, 0, -6], [6, 4, 6])] : o.mesh === mover ? [W.mover === 'ufo' ? box(o, [-5, -2, -5], [5, 3, 5]) : box(o, [-3, -1, -3], [3, 9, 3])] : []) };
   }
   const D = W.D, wc = D.water(W.look);
-  R.frame({ g, objs, lm, view, bloom: lerp(0, .6, night),
+  R.frame({ g, objs, lm, view, shadowKey: W.id + ':' + Math.round(intro * 12), bloom: lerp(0, .6, night),
     water: { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea: D.sea ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0, uWE: D.we } },
     sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
-build(); fit(); requestAnimationFrame(frame);
+build(O1); fit(); requestAnimationFrame(frame); setTimeout(startHelper, 500);
 if (BLEED) {   // stay parked: no scrolling by touch or wheel, and any other scroll snaps back
   history.scrollRestoration = 'manual'; const park = () => { if (scrollY !== TB) scrollTo({ top: TB, left: 0, behavior: 'instant' }); };
   park(); for (const e of ['load', 'pageshow', 'resize', 'scroll']) addEventListener(e, park, { passive: true });

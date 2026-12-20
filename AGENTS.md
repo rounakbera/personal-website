@@ -7,6 +7,7 @@ Knowledge for anyone (human or agent) working on this site. Read this before cha
 Rounak Bera's one-page personal website. A small voxel world floats on the screen, drawn as chunky pixel art, and can be turned and zoomed. The owner's voxel head and name hang above it, and four tall landmarks carry the links. A shuffle button beside the name swaps in another world.
 
 - **Static, no frameworks, no build step, no runtime dependencies.** Plain HTML, CSS and vanilla JS, with a small hand-written WebGL 2 renderer. Keep it that way. The only package is Wrangler, a dev dependency used to preview and deploy.
+- The one exception is the voxel mesher, also written in Rust (`wasm/`) and compiled to WebAssembly. Its output, `public/js/mesh-wasm.js`, is committed, so deploying needs no Rust; rebuild it with `wasm/build.sh` after changing `wasm/src/lib.rs`. The JavaScript mesher in `vox.js` gives exactly the same result and is used wherever WebAssembly isn't available: keep the two in step.
 - No fonts, images or models are downloaded: every letter, icon and building is generated from code as voxels.
 - Source lives at `github.com/rounakbera/personal-website`. The site is served on the owner's own domain (DNS on Cloudflare).
 - **Branches (owner):** whenever you push a new branch, open a pull request for it too.
@@ -21,7 +22,7 @@ Rounak Bera's one-page personal website. A small voxel world floats on the scree
 - **Deploy on push (optional):** in the Cloudflare dashboard, connect the Worker to this GitHub repo (*Workers Builds*), with deploy command `npx wrangler deploy` and no build command.
 - **PR previews:** Workers Builds runs `npx wrangler preview` for non-production branches. With `preview_urls: true` (applied by a production deploy) each one is served at `<branch>-personal-website.<subdomain>.workers.dev`, which Cloudflare marks `noindex`; the build check on the PR links to it.
 - `public/_headers` sets security headers on every response (nosniff, referrer policy, no framing, no camera/mic/location, HSTS for a year incl. subdomains, COOP). Unknown paths return a plain 404 (`not_found_handling: "none"`).
-- **Content-Security-Policy** (on `/` only, so the PDF viewer is unaffected): scripts, styles and images from the site itself only, with no inline scripts, `<style>` blocks or `style` attributes in the markup (setting `el.style` from a script is fine). The only outside origins allowed are Cloudflare Web Analytics' (beacon from static.cloudflareinsights.com, reports to /cdn-cgi/rum on this domain; Cloudflare injects its beacon script for real browsers, not for curl). Anything new from another origin (font, embed) needs a CSP entry.
+- **Content-Security-Policy** (on `/` only, so the PDF viewer is unaffected): scripts, styles and images from the site itself only, with no inline scripts, `<style>` blocks or `style` attributes in the markup (setting `el.style` from a script is fine). The only outside origins allowed are Cloudflare Web Analytics' (beacon from static.cloudflareinsights.com, reports to /cdn-cgi/rum on this domain; Cloudflare injects its beacon script for real browsers, not for curl). Anything new from another origin (font, embed) needs a CSP entry. `'wasm-unsafe-eval'` lets the page compile the WebAssembly mesher (it allows nothing else) and `worker-src 'self'` lets it start the helper thread.
 - **Set in the Cloudflare dashboard, not the repo** (zone `rounakbera.com` → SSL/TLS): encryption mode Full (strict), *Always Use HTTPS* on (HSTS only takes effect once HTTP redirects), Minimum TLS Version 1.2. The certificate is Cloudflare's Universal SSL (auto-renewing).
 
 ## Files
@@ -38,6 +39,10 @@ public/                 everything served to the browser (the Worker's static as
     ruins.js            the four styles of ruins: palettes, landmarks, boats
     city.js             the city: schemes, buildings, landmarks, cars, airships
     head.js             head, name, icons, shuffle button, hanging signs
+    make.js             builds a world or the fixed models (head, name, icons, signs) and meshes them; used by main.js and worker.js
+    worker.js           the helper thread: builds the next world during a shuffle
+    wmesh.js            the WebAssembly mesher, with vox.js's mesh() as its fallback
+    mesh-wasm.js        built by wasm/build.sh: the WebAssembly mesher's bytes. Don't edit
     vox.js              seeded rng, hashes, noise; Model (a grid of voxels) and the mesher, which bakes shade and glow
     gl.js               the renderer: shaders (world, water, sky, specks, post), the colour palette, frame order
     art.js              icon bitmaps
@@ -48,6 +53,7 @@ public/                 everything served to the browser (the Worker's static as
   assets/
     portrait.jpg        320 px photo: the one image meant for search, and shown on the plain page
     icons/              seasonal favicons: {spring,summer,autumn,winter}-{32,192}.png, -180.png apple-touch on parchment
+wasm/                   the mesher in Rust (src/lib.rs) and build.sh, which writes public/js/mesh-wasm.js
 wrangler.jsonc          Cloudflare Workers config (static assets from public/, custom domain rounakbera.com)
 package.json            npm scripts `dev` / `deploy`; Wrangler as the only (dev) dependency
 AGENTS.md               this file
@@ -124,6 +130,17 @@ The page opens on the island in the current season. Shuffle picks any world, sty
 - **Safari 26 on iPhone** draws page pixels behind its status bar and toolbar only when the page is scrolled, and never draws fixed elements there. So in that browser (`BLEED` in `main.js`, `.bleed` in the CSS) the page is `TB` (80 px) taller than the screen and parked at that scroll offset, with touch and wheel scrolling blocked. The canvas is in the page's flow, from `TB` above the visible top to `BB` (160 px) below `100lvh`. Use fixed sizes there (`svh`, `lvh`), never `dvh`.
 - When nothing is being touched the page redraws ten times a second, and not at all in a hidden tab.
 
+## Speed
+
+Measured on a desktop Radeon with headless Chromium, before and after this work: the first frame came 98–111 ms after the page started, against 221–325 ms; a shuffle blocks the page for 3–6 ms, against 40–131 ms; a frame costs the graphics card 0.55–1.2 ms, against 0.7–1.9 ms. What makes it fast, and should stay that way:
+
+- **Startup order** (`main.js`): the canvas is given its size before its graphics context exists (resizing it later waits for everything queued), the shaders are sent off at once (`gl.flush()` in `gl.js`) and compiled while the page builds the head and the first world, and only then does it wait for them (`R.ready()`, with `KHR_parallel_shader_compile`). Shader compiling is now the longest step.
+- **Meshing in WebAssembly:** every model is meshed only once, and the JavaScript version only gets fast after it has been running a while; the WebAssembly one is about four times faster cold.
+- **Shuffles** build the next world in a helper thread (`worker.js`), started half a second after the first frame, while the old world sinks away. If the thread can't start or fails, the world is built on the page instead.
+- **Water** is drawn instanced: one cell shape, and a few numbers per cell.
+- **Shadows** only come from the land, and the shadow map is only redrawn when the land moves (12 steps while it rises in).
+- **Measuring:** a fair load test needs a real graphics card (headless Chromium with `--use-angle=gl`, not swiftshader) and a test server that doesn't stall on keep-alive: Python's `http.server` holds every response 40 ms unless `disable_nagle_algorithm` is set. WebGPU wasn't tried: it isn't available on the machine this was measured on, and the frame is already cheap.
+
 ## Owner's design decisions
 
 Keep these unless asked otherwise.
@@ -143,5 +160,5 @@ Keep these unless asked otherwise.
 
 ## Known gaps
 
-- Frame rate and touch haven't been measured on real phones.
+- Frame rate, touch and load times haven't been measured on real phones.
 - The résumé and email icons overlap from some angles, such as from behind.

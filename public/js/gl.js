@@ -73,11 +73,15 @@ void main(){
 const VSH = COMMON + `layout(location=0) in vec3 aP; layout(location=1) in uvec4 aI; uniform mat4 uM; uniform float uWorld; void main(){vec4 w=uM*vec4(aP,1.);if(uWorld>.5)w.y+=intro(aP.xz);gl_Position=uSM*w;}`;
 const FSH = `#version 300 es
 precision mediump float; void main(){}`;
-// water: every cell is a column whose height steps in half voxels
+// water: every cell is a column whose height steps in half voxels. One small shape (a top and four sides) is drawn once per cell:
+// aT is the shape's corner (across, along, top or bottom, which face), and the cell's own numbers come per instance:
+// aC its corner, width and surface, aM shore distance, distance down the river, sea or not, and across the river, aS where each side ends
 const VW = COMMON + `
-layout(location=0) in vec4 aP; layout(location=1) in vec2 aQ; layout(location=2) in vec4 aM; layout(location=3) in float aN;
+layout(location=0) in vec4 aT; layout(location=1) in vec4 aC; layout(location=2) in vec4 aM; layout(location=3) in vec4 aS;
 uniform float uWave,uSea; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
 void main(){
+ int ni=int(aT.w); float bot=ni==0?aS.x:ni==1?aS.y:ni==4?aS.z:aS.w; if(ni!=2&&bot>9000.){gl_Position=vec4(2.,2.,2.,1.);return;}   // a side this cell doesn't have
+ vec4 aP=vec4(aC.x+aT.x*aC.z,aT.z>.5?aC.w:bot,aC.y+aT.y*aC.z,aT.z); vec2 aQ=aC.xy+aC.z*.5; float aN=aT.w;
  float shore=aM.x,sea=aM.z; float h=0.;
  if(sea>.5){float a=sin(shore*.75+uT*1.1+sin(aQ.x*.11+aQ.y*.07)*1.6);float b=sin(aQ.x*.23+aQ.y*.31-uT*.8);h=(a*.8*smoothstep(0.,3.,shore)*smoothstep(30.,12.,shore)+b*.6)*uWave;}
  else h=sin(aM.y*.5-uT*2.)*.35*uWave;
@@ -168,19 +172,26 @@ export const PALETTE = ['#181425', '#262b44', '#3a4466', '#5a6988', '#8b9bb4', '
 
 export function Renderer(cv) {
   const gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' }); if (!gl) throw Error('WebGL2 needed');
+  // shaders are only started here: the browser compiles them in the background (KHR_parallel_shader_compile) while the page builds
+  // its models, and ready() resolves once they're done. Asking for a result before then would make it wait
+  const PAR = gl.getExtension('KHR_parallel_shader_compile');
   const prog = (v, f) => {
     const p = gl.createProgram();
-    for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o)); gl.attachShader(p, o); }
-    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
-    const u = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = { l: gl.getUniformLocation(p, a.name), t: a.type }; }
-    return { p, u };
+    for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); gl.attachShader(p, o); }
+    gl.linkProgram(p); return { p, u: {} };
   };
+  const finish = ({ p, u }) => {
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getAttachedShaders(p).map((o) => gl.getShaderInfoLog(o)).join('\n') + gl.getProgramInfoLog(p));
+    for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = { l: gl.getUniformLocation(p, a.name), t: a.type }; }
+  };
+  const ready = () => new Promise((ok, no) => { const all = Object.values(P), check = () => { if (PAR && !all.every((q) => gl.getProgramParameter(q.p, PAR.COMPLETION_STATUS_KHR))) return setTimeout(check, 2); try { all.forEach(finish); ok(); } catch (e) { no(e); } }; check(); });
   const use = (P, vals) => {
     gl.useProgram(P.p);
     for (const k in vals) { const a = P.u[k]; if (!a) continue; const v = vals[k];
       if (a.t === gl.FLOAT_MAT4) gl.uniformMatrix4fv(a.l, false, v); else if (a.t === gl.FLOAT_VEC4) gl.uniform4fv(a.l, v); else if (a.t === gl.FLOAT_VEC3) gl.uniform3fv(a.l, v); else if (a.t === gl.FLOAT_VEC2) gl.uniform2fv(a.l, v); else if (a.t === gl.FLOAT) gl.uniform1f(a.l, v); else gl.uniform1i(a.l, v); }
   };
   const P = { main: prog(VS, FS), sh: prog(VSH, FSH), water: prog(VW, FW), sky: prog(VS2, FSKY), speck: prog(VP, FP), post: prog(VS2, FBR) };
+  gl.flush();   // send them now: otherwise they wait in the queue until the page's script pauses, after the models are built
   const palOf = (swap = {}) => new Float32Array(PALETTE.flatMap((h) => hex(swap[h] || h).map((v) => v / 255))), PAL = palOf();
   const R = 2048, shT = gl.createTexture(), shF = gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D, shT); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, R, R);
@@ -195,18 +206,19 @@ export function Renderer(cv) {
     for (let k = 0; k < 4; k++) gl.enableVertexAttribArray(k);
     gl.bindVertexArray(null); return { vao, n: ix.length, free() { gl.deleteVertexArray(vao); gl.deleteBuffer(b); gl.deleteBuffer(i); } };
   };
-  // cells: {x, z, y (surface), bed, shore, s, sea, acr, sides:[+x,-x,+z,-z] = bottom of that side or null}
-  const uploadWater = (cells) => {
-    const v = []; const quad = (a, b, c, d, cell, n) => { for (const p of [a, b, c, a, c, d]) v.push(...p, cell.x + cell.w / 2, cell.z + cell.w / 2, cell.shore, cell.s, cell.sea, cell.acr, n); };
-    for (const c of cells) {
-      const { x, z, y } = c, X = x + c.w, Z = z + c.w; quad([x, y, z, 1], [X, y, z, 1], [X, y, Z, 1], [x, y, Z, 1], c, 2);
-      const [a, b, d, e] = c.sides;
-      if (a !== null) quad([X, y, z, 1], [X, y, Z, 1], [X, a, Z, 0], [X, a, z, 0], c, 0); if (b !== null) quad([x, y, z, 1], [x, y, Z, 1], [x, b, Z, 0], [x, b, z, 0], c, 1);
-      if (d !== null) quad([x, y, Z, 1], [X, y, Z, 1], [X, d, Z, 0], [x, d, Z, 0], c, 4); if (e !== null) quad([x, y, z, 1], [X, y, z, 1], [X, e, z, 0], [x, e, z, 0], c, 5);
-    }
-    const vao = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
-    [[0, 4, 0], [1, 2, 16], [2, 4, 24], [3, 1, 40]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 44, o); });
-    gl.bindVertexArray(null); return { vao, n: v.length / 11, free() { gl.deleteVertexArray(vao); gl.deleteBuffer(b); } };
+  // the shape every water cell is drawn with: its top, then its sides (+x, -x, +z, -z), as [across, along, top, face]
+  const cellShape = gl.createBuffer(), cellIx = gl.createBuffer(); {
+    const s = [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]].map((p) => [...p, 2]), side = (n, f) => [[0, 1], [1, 1], [1, 0], [0, 0]].map(([t, top], k) => [...f(k === 0 || k === 3 ? 0 : 1), top, n]);
+    s.push(...side(0, (a) => [1, a]), ...side(1, (a) => [0, a]), ...side(4, (a) => [a, 1]), ...side(5, (a) => [a, 0]));
+    gl.bindBuffer(gl.ARRAY_BUFFER, cellShape); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(s.flat()), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cellIx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 3, 4].flatMap((f) => [0, 1, 2, 0, 2, 3].map((k) => f * 4 + k))), gl.STATIC_DRAW);
+  }
+  // v: twelve numbers per cell (packCells() in make.js)
+  const uploadWater = (v) => {
+    const vao = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, cellShape); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cellIx);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+    for (let l = 1; l < 4; l++) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 48, (l - 1) * 16); gl.vertexAttribDivisor(l, 1); }
+    gl.bindVertexArray(null); return { vao, n: v.length / 12, free() { gl.deleteVertexArray(vao); gl.deleteBuffer(b); } };
   };
   let speckB = null; const speck = (() => {
     const v = [], F = [[0, 1], [0, 0], [1, 1], [1, 0], [2, 1], [2, 0]];
@@ -219,9 +231,9 @@ export function Renderer(cv) {
 
   const uploadSpecks = (d) => { gl.bindBuffer(gl.ARRAY_BUFFER, speckB); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); };
 
-  let ms = null, tex = null, sF = null, bl = null, W = 0, H = 0;
+  let ms = null, tex = null, sF = null, bl = null, W = 0, H = 0, shKey = null;
   const size = (w, h) => {
-    if (w === W && h === H) return; W = cv.width = w; H = cv.height = h;
+    if (w === W && h === H) return; W = w; H = h; if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;   // the same size again would still clear it
     if (ms) { gl.deleteTexture(ms); gl.deleteTexture(tex); gl.deleteFramebuffer(sF); bl.forEach((b) => { gl.deleteTexture(b.t); gl.deleteFramebuffer(b.f); }); }
     const T = (w, h) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f, w, h }; };
     const a = T(w, h); tex = a.t; sF = a.f; ms = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, ms); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); gl.bindFramebuffer(gl.FRAMEBUFFER, sF); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, ms, 0); const bw = Math.max(1, w >> 1), bh = Math.max(1, h >> 1); bl = [T(bw, bh), T(bw, bh)];
@@ -229,10 +241,12 @@ export function Renderer(cv) {
   const frame = (S) => {
     const { g, objs, water, sky, specks } = S;
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true); gl.colorMask(true, true, true, true);
-    // what the sun sees
-    gl.bindFramebuffer(gl.FRAMEBUFFER, shF); gl.viewport(0, 0, R, R); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); use(P.sh, g);
-    for (const o of objs) if (o.shadow !== false) { use(P.sh, { uM: o.m, uWorld: o.world ? 1 : 0 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
+    // what the sun sees: only the land casts shadows, and it only moves while it rises into place, so the map is kept until it does
+    if (S.shadowKey !== shKey) {
+      shKey = S.shadowKey; gl.bindFramebuffer(gl.FRAMEBUFFER, shF); gl.viewport(0, 0, R, R); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); use(P.sh, g);
+      for (const o of objs) if (o.world) { use(P.sh, { uM: o.m, uWorld: 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, sF); gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.depthMask(false); gl.disable(gl.DEPTH_TEST); use(P.sky, { ...sky, uR: [W, S.view.rows], uLow: S.view.below }); gl.bindVertexArray(none); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shT);
@@ -240,8 +254,7 @@ export function Renderer(cv) {
     const draw = (o) => { use(P.main, { uM: o.m, uWorld: o.world ? 1 : 0, uFill: o.fill || 0, uFlat: o.flat || 0, uBlock: o.block ? 1 : 0, uGrad: o.grad || [0, 0], uAlpha: o.ghost ? .15 : o.icon ? .5 : o.block ? .55 : o.line === false ? .4 : o.rim ? .7 : 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); };
     for (const o of objs) if (!o.top) draw(o);
     if (water && water.mesh.n) {
-      use(P.water, { ...g, ...water.u, uSh: 0 }); gl.bindVertexArray(water.mesh.vao); gl.colorMask(false, false, false, false); gl.drawArrays(gl.TRIANGLES, 0, water.mesh.n);
-      gl.colorMask(true, true, true, true); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ZERO); gl.drawArrays(gl.TRIANGLES, 0, water.mesh.n); gl.disable(gl.BLEND);
+      use(P.water, { ...g, ...water.u, uSh: 0 }); gl.bindVertexArray(water.mesh.vao); gl.drawElementsInstanced(gl.TRIANGLES, 30, gl.UNSIGNED_SHORT, 0, water.mesh.n);
     }
     // snow and leaves leave no depth, so the portrait, name and icons always cover them; they come after the water, or it would paint them out
     if (specks) { use(P.speck, { ...g, ...specks }); gl.bindVertexArray(speck); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, specks.n); gl.depthMask(true); use(P.main, {}); }
@@ -254,5 +267,5 @@ export function Renderer(cv) {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, a.t); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, ms); gl.activeTexture(gl.TEXTURE0);
     use(P.post, { uB: 1, uZ: 2, uLine: 3.2, uPal: S.pal || PAL }); pass(null, W, H, tex, 3, S.bloom); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
   };
-  return { upload, palOf, uploadWater, uploadSpecks, size, frame, gl };
+  return { upload, palOf, uploadWater, uploadSpecks, size, frame, ready, gl };
 }
