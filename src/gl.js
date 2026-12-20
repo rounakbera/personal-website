@@ -131,13 +131,13 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
  c=mix(c,uStarC,st*max(0.,uNight*1.3-.3)*(.35+.65*h(k+5.))*smoothstep(.1,.9,uRise));   // they fade in with the world
  // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps. They rise up
  // with the world, the far rows first, and the sky darkens to the nearest row's tone toward the bottom, so the city stands on something
- // uTall: on an upright screen the far rows stand taller, so they clear the city in front of them
+ // uTall: 0 on a wide screen to 1 upright, where the rows stand on higher ground and vary less, stacked in the band between the city and the portrait
  
 #ifdef TOWN
  for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor((uPit-.075)*sp*.8)+floor((1.-up0)*uR.y*.55));
   float best=0.,win=0.,red=0.;
   for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id=floor(X/w),lx=X-id*w,r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),cl=.5+.5*sin(id*w*.021+f*2.1)*sin(id*w*.0083+f*4.7+1.);
-   float top=floor(uR.y*(mix(.25,.05,n)+cl*mix(.19,.11,n)+r1*r1*r1*mix(.2,.26,n))*mix(uTall,1.,n)),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
+   float top=floor(uR.y*(mix(mix(.25,.05,n),mix(.66,.56,n),uTall)+(cl*mix(.19,.11,n)+r1*r1*r1*mix(.2,.26,n))*mix(1.,.45,uTall))),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
    // rooftops: flat, stepped in, tapering to a spire, or cut on the slant
    float t=top;if(r3<.3)t=top-step(hw*.55,dx)*floor(top*.12)-step(hw*.8,dx)*floor(top*.1);else if(r3<.42)t=top+8.-floor(dx)*5.;else if(r3<.5)t=top-floor((lx-a)*.5);
    float in1=step(a,lx)*step(lx,e-1.),b=in1*step(p.y,t),mast=step(dx,.5)*step(p.y,top+5.+floor(r2*9.))*step(.55,fract(r1*43.));
@@ -187,7 +187,9 @@ export const PALETTE = ['#181425', '#262b44', '#3a4466', '#5a6988', '#8b9bb4', '
 
 
 export function Renderer(cv) {
-  const gl = cv.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false });   // the canvas only takes the finished picture: everything is drawn off it first. Default power: a laptop needn't wake its big graphics chip for this if (!gl) throw Error('WebGL2 needed');
+  // the canvas only takes the finished picture (everything is drawn off it first), so it needs no depth buffer. Default power: a laptop
+  // needn't wake its big graphics chip for this
+  const gl = cv.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false }); if (!gl) throw Error('WebGL2 needed');
   // shaders are only started here: the browser compiles them in the background (KHR_parallel_shader_compile) while the page builds
   // its models, and ready() resolves once they're done. Asking for a result before then would make it wait
   const PAR = gl.getExtension('KHR_parallel_shader_compile');

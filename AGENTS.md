@@ -172,7 +172,7 @@ Keep these unless asked otherwise.
 - **Island:** no palm trees; darker blue water; not many clouds, and only a little pollen, snow and leaves.
 - **Ruins:** sandy and drab, properly ruined, with layered sand in the cave walls. No people in the boats.
 - **Alien:** drab rather than garish, but not a single colour; stars don't twinkle. Stars (in any world) fade in with the world and out as it goes.
-- **City:** dense, with soft wall colours and neon kept for signs and screens, so buildings stay readable. Light rain, on a slant. The far towers in the sky rise up with the world (far rows first) and sink as it goes; on an upright screen the far rows stand taller (`uTall`), so they show above the city, and the sky toward the bottom is as dark as the nearest towers.
+- **City:** dense, with soft wall colours and neon kept for signs and screens, so buildings stay readable. Light rain, on a slant. The far towers in the sky rise up with the world (far rows first) and sink as it goes; on an upright screen (`uTall`) the rows stand on higher ground and vary less, so several layers show between the city and the portrait, and the sky toward the bottom is as dark as the nearest towers.
 
 ## Known gaps
 
