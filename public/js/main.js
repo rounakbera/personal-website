@@ -17,7 +17,7 @@ for (const p of location.hash.slice(1).split('-')) { if (WORLDS[p]) st.world = p
 // every world keeps the hour that suits it. LIGHT: how its light falls, as [right, up, toward the visitor] in the opening view
 const HOUR = { island: 15, desert: 7.4, alien: 11, city: 11 }, LIGHT = { island: [.5, .95, .5], desert: [-.75, .62, .5], alien: [-.45, .9, .5], city: [-.35, .9, .5] };
 
-/* ---------- sky: the live site's hours, with a twist per world ---------- */
+/* ---------- sky: colours by the hour, with a twist per world ---------- */
 const K = [[0, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [3.75, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [4.75, [16, 18, 52], [40, 38, 90], [92, 62, 112], .05, .15], [5.75, [28, 32, 82], [78, 64, 122], [196, 110, 120], .2, .45], [6.75, [60, 96, 170], [190, 140, 160], [250, 180, 120], .55, .6], [7.75, [66, 124, 206], [160, 170, 200], [245, 205, 160], .85, .35], [9, [70, 140, 220], [120, 180, 235], [190, 225, 240], 1, .08], [12, [52, 128, 222], [104, 172, 236], [180, 220, 244], 1, 0], [16, [60, 126, 210], [120, 170, 225], [220, 210, 190], 1, .12], [17.5, [62, 104, 184], [170, 150, 170], [245, 190, 130], .85, .5], [18.75, [64, 80, 150], [200, 120, 120], [250, 170, 90], .65, .8], [19.75, [40, 40, 96], [120, 70, 120], [230, 110, 80], .35, .7], [20.75, [22, 24, 64], [56, 46, 104], [120, 70, 110], .14, .35], [22.25, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [24, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0]];
 const sky = (t, world, look) => {
   if (world === 'alien') return { A: [9, 6, 24], B: [26, 14, 52], C: [62, 24, 84], L: .22, W: 0 };   // deep space: no day or night here
@@ -50,8 +50,7 @@ const build = () => {
   clouds = D.nCloud ? [[1.25, 48, 32], [-1.35, 52, 28], [-.35, 44, 21]].map((v, i) => hang(up(cloudModel(st.seed + i * 31)), ...v, .9, 0)) : st.world === 'alien' ? [[1.2, 47, 1, 3.4, .09], [-1.25, 50, 33, 5.4, -.06], [.25, 46, 25, 3, .08]].map(([a, d, y, size, sp], i) => hang(up(rockModel(st.seed + i * 17, size, w.P.a)), a, d, y, 1, sp)) : st.world === 'city' ? [[1.2, 50, 26, .62], [-1.3, 54, 12, .8], [.3, 48, 25, .42]].map(([a, d, y, s], i) => hang(up(shipModel(st.seed + i, w.P)), a, d, y, s, 0)) : [];
   mover = w.mover ? up(moverModel(w.mover, w.P, look())) : null;
 };
-const go = (o) => { Object.assign(st, o); leaving = true; ui(); };
-
+const go = (o) => { Object.assign(st, o); leaving = true; };
 
 /* ---------- camera ---------- */
 const FOV = .42, YAW0 = Math.PI / 4 - .2, FACE = YAW0 + .16, cam = { yaw: YAW0 - .9, pitch: .12, vy: 0, vp: 0, zoom: 1, dist: 200, ty: 24, idle: 0, to: { t: 0, yaw: YAW0 - .9, pitch: .12, end: YAW0 } };
@@ -65,7 +64,7 @@ const fit = (ease) => {
   // which keeps everything in proportion to the land. It's a whole number of the screen's own pixels; the canvas is drawn small and scaled up with hard edges
   const dpr = Math.max(1, devicePixelRatio || 1), wide = smooth(.7, 1.3, vw / vh), fs = lerp(.78, .88, wide);   // wide: 0 upright to 1 on its side; fs: the portrait against the lettering
   px = Math.max(1, Math.round(Math.min(vw / 190, vh / 280) * dpr - .15) / dpr); const w = Math.ceil(vw / px), h = Math.ceil(vh / px); R.size(w, h); cv.style.width = w * px + 'px'; cv.style.height = h * px + 'px';
-  const bar = $('.bar').hidden ? 24 / vh * 2 : (vh - $('.bar').getBoundingClientRect().top + 8) / vh * 2, r = lerp(27, 36, wide), lo = -1 + bar * (D.low < -10 ? .55 : 1); const tall = Math.max(21, ...W.marks.map((p) => p.y + p.h + 8)) + 10; let d = 120, ty = 14;   // tall: the highest icon's top, which has to clear the portrait
+  const bar = 48 / vh, r = lerp(27, 36, wide), lo = -1 + bar * (D.low < -10 ? .55 : 1); const tall = Math.max(21, ...W.marks.map((p) => p.y + p.h + 8)) + 10; let d = 120, ty = 14;   // tall: the highest icon's top, which has to clear the portrait
   // the portrait keeps its size on screen, so the land fits beneath it and it hangs just under the top edge
   const face = 34 * fs * 2 * px, gap = lerp(vh * .07, px * 8, wide), top1 = 1 - 2 * (gap + face + lerp(vh * .08, 4, wide)) / vh;
   for (let k = 0; k < 80; k++) {
@@ -140,33 +139,28 @@ MAIL.el.addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(a); } catch { const t = Object.assign(document.createElement('textarea'), { value: a, readOnly: true }), f = document.activeElement; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select(); try { ok = document.execCommand('copy'); } catch { ok = false; } t.remove(); f?.focus?.({ preventScroll: true }); }
   say(ok ? 'ok' : 'no');
 });
+const PLACE = { island: 'Island', desert: 'Ruins', alien: 'Alien world', city: 'City' };   // said aloud to screen readers
 // anywhere, in any style, as long as it isn't what's already on screen
 MIX.el.addEventListener('click', () => {
   const any = (l) => l[Math.floor(Math.random() * l.length)]; let w, k; do { w = any(Object.keys(WORLDS)); k = any(WORLDS[w].looks)[0]; } while (w === st.world && k === look());
-  LOOK[w] = k; go({ world: w, seed: 1 + Math.floor(Math.random() * 99999) }); try { history.replaceState(null, '', '#' + w); } catch {}
+  LOOK[w] = k; go({ world: w, seed: 1 + Math.floor(Math.random() * 99999) }); $('#status').textContent = `${PLACE[w]}, ${WORLDS[w].looks.find(([q]) => q === k)[1]}`;
 });
 let spin = 0;
 
-/* ---------- controls ---------- */
-const ui = () => {
-  document.querySelectorAll('[data-world]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.world === st.world)); $('#season').textContent = WORLDS[st.world].looks.find(([k]) => k === look())[1];
-};
-document.querySelectorAll('[data-world]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.world !== st.world) { go({ world: b.dataset.world }); try { history.replaceState(null, '', '#' + st.world); } catch {} } }));
 addEventListener('hashchange', () => { const k = location.hash.slice(1); if (WORLDS[k] && k !== st.world) go({ world: k }); });
-$('#season').addEventListener('click', () => { const L = WORLDS[st.world].looks; LOOK[st.world] = L[(L.findIndex(([k]) => k === look()) + 1) % L.length][0]; go({}); }); $('#dice').addEventListener('click', () => go({ seed: 1 + Math.floor(Math.random() * 99999) }));
-$('#hide').addEventListener('click', () => { $('.bar').hidden = true; fit(true); });   // to see the page as it would really be
 addEventListener('resize', () => fit());
 
 /* ---------- every frame ---------- */
 let last = 0, T = 0, drawn = -1, popped = 0, skyNow = null, S0 = null, swap = 0;   // popped: the portrait arrives once and then stays; S0: the sky being left behind
 // a button under the pointer grows and slowly turns, then settles facing the way it did; pressed, it whirls round once like the portrait
 const stir = (l, dt) => { l.hov = lerp(l.hov, l.over ? 1 : 0, 1 - Math.exp(-dt * 10)); l.tip = lerp(l.tip, l.over && !l.hush ? 1 : 0, 1 - Math.exp(-dt * 14)); l.spin = Math.max(0, l.spin - dt); if (l.over && !l.said && !l.arm) l.a += dt * 1.3; else { const z = Math.round(l.a / TAU) * TAU; l.a = Math.abs(l.a - z) < .01 ? 0 : lerp(l.a, z, 1 - Math.exp(-dt * 5)); } };
+let tinted = ''; const tint = (c) => { const s = `rgb(${c.map(Math.round)})`; if (s !== tinted) { tinted = s; document.documentElement.style.backgroundColor = s; $('meta[name=theme-color]').content = s; } };   // the browser's own bars match the sky
 const SLOW = .315;   // how much of the turn the far sky follows
 const frame = (ms) => {
   requestAnimationFrame(frame); const dt = Math.min(.05, (ms - last) / 1000 || .016); last = ms; real += dt; T = Math.floor(real * 10) / 10; if (document.hidden) return;
   if (leaving) { intro -= dt * 1.9; if (intro <= 0) { intro = 0; leaving = false; const old = W.D.pitch, w0 = W.world; S0 = skyNow; build(); swap = w0 !== W.world ? 1 : 0; if (!ptr.size) cam.to = { t: real, yaw: cam.yaw, pitch: cam.pitch, end: cam.yaw, up: clamp(cam.pitch + W.D.pitch - old, ...W.D.pit), len: 1 }; fit(true); } } else intro = Math.min(1, intro + dt * .62);
   // everything on screen belongs to the world being shown (W) until it has gone; only then does the sky turn into the next one's
-  let S = sky(HOUR[W.world], W.world, W.look); const turn = S0 ? smooth(0, .45, intro) : 1; if (S0) { const n = S; S = { A: mix(S0.A, n.A, turn), B: mix(S0.B, n.B, turn), C: mix(S0.C, n.C, turn), L: lerp(S0.L, n.L, turn), W: lerp(S0.W, n.W, turn) }; if (turn === 1 && !leaving) S0 = null; } skyNow = S; const night = 1 - S.L;
+  let S = sky(HOUR[W.world], W.world, W.look); const turn = S0 ? smooth(0, .45, intro) : 1; if (S0) { const n = S; S = { A: mix(S0.A, n.A, turn), B: mix(S0.B, n.B, turn), C: mix(S0.C, n.C, turn), L: lerp(S0.L, n.L, turn), W: lerp(S0.W, n.W, turn) }; if (turn === 1 && !leaving) S0 = null; } skyNow = S; tint(S.A); const night = 1 - S.L;
   if (glide) { const e = smooth(0, 1, real - glide.t), { was: a, now: b } = glide; for (const k of ['dist', 'ty']) cam[k] = lerp(a[k], b[k], e); for (const k of ['hc', 'ns']) SKY[k] = lerp(a[k], b[k], e); for (const k of ['hp', 'np']) SKY[k] = mix(a[k], b[k], e); if (e === 1) glide = null; }
   if (!ptr.size) { cam.idle += dt; cam.yaw += cam.vy * dt * 60; cam.pitch = clamp(cam.pitch + cam.vp * dt * 60, ...W.D.pit); const f = Math.exp(-dt * 4.5); cam.vy *= f; cam.vp *= f; if (cam.to) { const e = smooth(0, cam.to.len || 2.2, real - cam.to.t); cam.yaw = lerp(cam.to.yaw, cam.to.end, e); cam.pitch = lerp(cam.to.pitch, cam.to.up ?? W.D.pitch, e); if (e === 1) cam.to = null; } }
   hover();
@@ -240,5 +234,7 @@ const frame = (ms) => {
     sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
-build(); ui(); fit(); requestAnimationFrame(frame); document.fonts?.ready.then(() => fit());
-window.__mock = { icons: () => cast.icons, mix: MIX, head: () => spin, calm: () => intro === 1 && !leaving && !cam.to && !glide, w: () => W, links: LINKS, orb: () => SKY.orb && [(Math.tan(SKY.orb.x) / Math.tan(FOV / 2) * vh / vw * .5 + .5) * vw, (.5 - Math.tan(SKY.orb.y) / Math.tan(FOV / 2) * .5) * vh, SKY.orb.r * px], cam, st, pick, set: (o) => { cam.to = null; Object.assign(cam, o); } };
+build(); fit(); requestAnimationFrame(frame);
+// a phone may take the graphics memory back while the page is away; start over when it returns
+cv.addEventListener('webglcontextlost', (e) => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
+window.__world = { icons: () => cast.icons, mix: MIX, head: () => spin, calm: () => intro === 1 && !leaving && !cam.to && !glide, w: () => W, links: LINKS, orb: () => SKY.orb && [(Math.tan(SKY.orb.x) / Math.tan(FOV / 2) * vh / vw * .5 + .5) * vw, (.5 - Math.tan(SKY.orb.y) / Math.tan(FOV / 2) * .5) * vh, SKY.orb.r * px], cam, st, pick, set: (o) => { cam.to = null; Object.assign(cam, o); } };

@@ -1,152 +1,34 @@
-/* Layout: full-bleed pixel forest (canvas sized to the screen in chunky pixels, sky follows local time) under one parchment card */
-:root {
-  color-scheme: dark;
-  --ink: #3a2414;
-  --ink-soft: #6b4528;
-  --parch: #ecd7a6;
-  --parch-hi: #f7eac8;
-  --parch-lo: #cfa96c;
-  --night: #0a0c26;
-  --px: 4px;
-}
-/* one fixed screen: no page scroll, no scrollbars, no rubber-band overscroll */
-html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
-/* --pre: a sky-and-grass gradient for this hour, set by the inline script in index.html, shown until the forest is drawn */
-body { background: var(--pre, var(--night)); background-color: var(--pre-c, var(--night)); color: var(--ink); height: 100dvh; }
-/* Safari 26 on iPhone (html.bleed, set by main.js): the page is OFF px taller and parked at that scroll offset so
-   Safari draws it behind the status bar and toolbar; the canvas sits in the page's flow and reaches past both
-   bars (main.js sets its top and height). Touch and wheel scrolling are blocked in main.js. The stage is 100svh
-   (toolbars shown) and the page 100lvh + OFF, both fixed sizes, so hiding the toolbar (Safari's page menu) doesn't
-   resize anything: the forest just shows more ground below */
-html.bleed { height: auto; overflow-y: scroll; }
-html.bleed body { height: auto; min-height: calc(100lvh + var(--off)); overflow: visible; }
-html.bleed .stage { height: 100svh; margin-top: var(--off); }
-html.bleed #world, html.bleed .trees { position: absolute; }
-#world { position: fixed; top: 0; left: 0; width: 100%; height: 100%; height: 100lvh; object-fit: cover; object-position: 50% 100%; image-rendering: pixelated; display: block; }
-.trees { position: fixed; top: 0; left: 0; transform-origin: 0 0; image-rendering: pixelated; pointer-events: none; display: block; }
-/* the forest is drawn edge to edge (viewport-fit=cover), but the card keeps clear of notches and rounded corners */
-/* if the card doesn't fit (e.g. zoomed to 400%) the stage scrolls, so nothing is cut off; margin: auto centres
-   the card without pushing it past the top edge as place-items would */
-.stage { position: relative; height: 100%; box-sizing: border-box; display: grid; place-items: center; overflow: auto; overscroll-behavior: none;
-  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
-.card-wrap { width: 100%; max-width: 620px; margin: auto; filter: drop-shadow(8px 8px 0 rgba(8, 6, 28, .45)); animation: drop .5s steps(5) both; }
-@keyframes drop { from { transform: translateY(-28px); } to { transform: none; } }
-.card {
-  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 28px; padding: 30px 34px;
-  background-color: var(--parch); background-image: var(--grain, none); background-size: 192px 192px; image-rendering: pixelated;
-  box-shadow:
-    0 calc(-1 * var(--px)) 0 0 var(--ink), 0 var(--px) 0 0 var(--ink), calc(-1 * var(--px)) 0 0 0 var(--ink), var(--px) 0 0 0 var(--ink),
-    inset var(--px) var(--px) 0 0 var(--parch-hi), inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 0 var(--parch-lo);
-}
-.card::before { content: ""; position: absolute; inset: 12px; border: 2px solid rgba(106, 69, 40, .22); pointer-events: none; }
-.portrait { flex: none; width: 144px; height: 144px; padding: 6px; cursor: pointer; background: var(--parch-lo); box-shadow: 0 calc(-1 * var(--px)) 0 0 var(--ink), 0 var(--px) 0 0 var(--ink), calc(-1 * var(--px)) 0 0 0 var(--ink), var(--px) 0 0 0 var(--ink); }
-/* the photo sits underneath (what shows without JS); the canvas on top starts transparent and, once the
-   images load, takes over from the photo and pixelates it into the art */
-.portrait { position: relative; box-sizing: content-box; display: block; margin: 0; border: 0; }
-/* the portrait is a toggle button (photo / pixel art), so it's reachable and switchable from the keyboard */
-.portrait:focus-visible { outline: 3px dashed var(--ink); outline-offset: 8px; }
-.portrait img, .portrait canvas { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); display: block; }
-.portrait canvas { image-rendering: pixelated; }
-/* a quick shimmer sweeps the portrait from top left to bottom right every few seconds: ::before lights the frame (under
-   the image), ::after carries the same strip across the image, shown only while it's the pixel art (.art, set by card.js).
-   ::after is hidden with opacity rather than display so its animation keeps running in step with the frame's.
-   The strip is a 156-cell PNG drawn 3 css px per cell (one art pixel; the 6 px frame is two), so its diagonal edges are
-   stair-stepped on the art's grid; it moves 13 cells per step from off the top left (-312px) to off the bottom right (0) */
-.portrait::before, .portrait::after { content: ""; position: absolute; inset: 0; pointer-events: none; image-rendering: pixelated; background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJwAAACcCAMAAAC9ZjJ/AAAABlBMVEUAAAD/9tY2qbz4AAAAAnRSTlMAvy1NYyUAAADKSURBVHja7c5BDYAAEASxW/+mUcCPhHm0Cnr3v70p31a+rXxb+bbybeXbyreVbyvfVr6tfFv5tvJt5dvKt5VvK99Wvq18W/m28m3l28q3lW9zc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc/s2d+HchXMXzl04d+HchXMXzl04d+HchXMXzl04d+HchXMXzl04d+HchXMXzl04d+HchXMXzgVuD+kgG4W5jfIRAAAAAElFTkSuQmCC") -312px -312px / 468px 468px no-repeat; animation: shimmer 8s steps(1) infinite; }
-.portrait::after { clip-path: inset(6px); opacity: 0; }
-.portrait.art::after { opacity: .45; }
-@keyframes shimmer { 0% { background-position: -312px -312px; animation-timing-function: steps(8); } 8% { background-position: 0 0; } 100% { background-position: 0 0; } }
-/* with JS (card.js adds .timed) each 0.64 s sweep is started on its own every 8 s instead, holding at the end between
-   sweeps as the loop does: a running infinite animation restyles and repaints every frame, even while it holds still.
-   Two identical keyframes, alternated, so each sweep restarts */
-.portrait.timed::before, .portrait.timed::after { animation: none; }
-.portrait.sweep-a::before, .portrait.sweep-a::after { animation: sweep-a .64s steps(8) both; }
-.portrait.sweep-b::before, .portrait.sweep-b::after { animation: sweep-b .64s steps(8) both; }
-@keyframes sweep-a { from { background-position: -312px -312px; } to { background-position: 0 0; } }
-@keyframes sweep-b { from { background-position: -312px -312px; } to { background-position: 0 0; } }
-.ident { min-width: 0; display: grid; gap: 20px; }
-h1 { margin: 0; line-height: 0; color: var(--ink); cursor: pointer; justify-self: start; }
-/* the name is baked from Jersey 10, 15, 20 and 25; all share one cap height, so stepping through them sharpens it */
-.ident { --cap: 40px; }
-h1 { position: relative; }
-.name { display: block; height: calc(var(--cap) * var(--r)); width: auto; max-width: none; transition: none; }
-/* Jersey 10 stays in the flow and sizes the heading; the sharper cuts are layered on top, so the links never move */
-.name ~ .name { position: absolute; top: 0; left: 0; opacity: 0; }
-/* without JS the smoothest cut (Jersey 25) shows; the script then steps it down to Jersey 10 as the page loads */
-.name:first-of-type { opacity: 0; }
-.name:last-of-type { opacity: 1; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: nowrap; gap: 14px; }
-.links :is(a, button) {
-  position: relative; display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink); background: var(--parch-hi);
-  box-shadow: 0 -3px 0 0 var(--ink), 0 3px 0 0 var(--ink), -3px 0 0 0 var(--ink), 3px 0 0 0 var(--ink), inset 0 -3px 0 0 var(--parch-lo);
-  transition: transform .12s steps(2);
-}
-/* the email button is a real <button> (it copies, it doesn't navigate), drawn exactly like the links */
-.links button { border: 0; padding: 0; margin: 0; font: inherit; cursor: pointer; }
-/* hover is tracked on the list slot, which never moves, so the lifted button can't slide out from under the pointer */
-.links li { display: block; }
-.links li:hover > :is(a, button), .links :is(a, button):focus-visible { transform: translateY(-4px); color: var(--ink-soft); }
-.links :is(a, button):focus-visible { outline: 3px dashed var(--ink); outline-offset: 6px; }
-.links li:hover > :is(a, button):active, .links :is(a, button):active { transform: translateY(0); }
-/* the link's clickable area covers its drawn ink border and reaches 4 px further down,
-   so the strip a lifted button leaves behind still counts as the button */
-.links :is(a, button)::after { content: ""; position: absolute; inset: -3px -3px -7px -3px; }
-.tip { position: absolute; top: calc(100% + 8px); left: -3px; line-height: 0; color: var(--parch-hi); background: var(--ink); padding: 3px 4px; pointer-events: none; visibility: hidden; }
-.links li:hover > :is(a, button) .tip, .links :is(a, button):focus-visible .tip, .links .copied .tip { visibility: visible; }
-.tip .clip { display: block; overflow: hidden; width: var(--w); }
-.tip .clip[hidden] { display: none; }
-.tip svg { display: block; }
-/* typed in left to right, one character per step; the dark box grows with the text */
-@keyframes type { from { width: 0; } to { width: var(--w); } }
-/* the email label hangs from the button's right edge and types right to left: the box grows leftward,
-   revealing the end of the text first, so it stays on screen in every layout */
-.links li:last-child .tip { left: auto; right: -3px; }
-.links li:last-child .clip { display: flex; justify-content: flex-end; }
-.links li:last-child .clip[hidden] { display: none; }
-.links li:last-child .tip svg { flex: none; }
-.links li:hover > :is(a, button) .clip, .links :is(a, button):focus-visible .clip, .links .copied .clip { animation: type calc(var(--n) * 22ms) steps(var(--n), end) both; }
+/* One fixed screen: a canvas that fills it, with invisible links laid over the voxel icons by js/main.js. */
+:root { color-scheme: light; --hi: #fff6dd; --ink: #262b44; }
+*, *::before, *::after { box-sizing: border-box; }
+/* the opening sky (the island at three in the afternoon), so the page is never blank while the world is being built.
+   main.js keeps html's colour the same as the top of the sky: Safari tints its bars with it */
+html { background-color: #3a7ed5; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: linear-gradient(#3a7ed5, #74abe4 50%, #d2d5cb); color: var(--ink); font: 18px/1.5 ui-monospace, "Courier New", monospace; }
+[hidden] { display: none !important; }
 
-/* stack once the side-by-side card no longer fits on one line (portrait + name + padding + page gutters) */
-@media (max-width: 660px) {
-  .card-wrap { width: max-content; max-width: 100%; }
-  .card { flex-direction: column; text-align: center; padding: 28px 22px; gap: 22px; }
-  .ident { --cap: 30px; }
-  .name { margin-inline: auto; }
-  .name ~ .name { left: 50%; transform: translateX(-50%); }
-  .links { justify-content: center; }
-}
-/* very small phones: a slightly smaller name and tighter padding so the stacked card still fits */
-@media (max-width: 340px) { .ident { --cap: 26px; } .card { padding-inline: 14px; } }
-/* settings gear in the card's top right corner, inside the inner border: faded until hovered (or while its panel is open) */
-.gear { position: absolute; top: 19px; right: 19px; z-index: 1; display: block; padding: 4px; border: 0; background: none; line-height: 0; cursor: pointer;
-  color: var(--ink); touch-action: manipulation; }
-.gear .cog { display: block; opacity: .3; }
-.gear:hover .cog, .gear:focus-visible .cog, .gear[aria-expanded="true"] .cog { opacity: 1; }
-.gear:focus-visible { outline: 2px dashed var(--ink); outline-offset: 2px; }
-/* easter egg: the gear opens a little time-of-day panel in the top-left corner */
-.timepanel {
-  position: fixed; top: calc(16px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left)); z-index: 5;
-  display: flex; align-items: center; gap: 8px; padding: 6px 8px; box-sizing: border-box; max-width: calc(100% - 32px);
-  background: var(--parch); color: var(--ink);
-  box-shadow: 0 -3px 0 0 var(--ink), 0 3px 0 0 var(--ink), -3px 0 0 0 var(--ink), 3px 0 0 0 var(--ink), inset 0 -3px 0 0 var(--parch-lo);
-  filter: drop-shadow(6px 6px 0 rgba(8, 6, 28, .45)); animation: tp-in .35s steps(7) both;
-}
-/* slides down from above the top edge of the screen, and back up the same stepped way when hidden */
-@keyframes tp-in { from { transform: translateY(calc(-100% - 40px)); } to { transform: none; } }
-@keyframes tp-up { from { transform: none; } to { transform: translateY(calc(-100% - 40px)); } }
-.timepanel.closing { animation: tp-up .35s steps(7) both; pointer-events: none; }
-.timepanel[hidden] { display: none; }
-.tp-clock { display: block; flex: none; }
-.tp-btn { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; cursor: pointer; color: var(--ink); background: var(--parch-hi);
-  box-shadow: 0 -2px 0 0 var(--ink), 0 2px 0 0 var(--ink), -2px 0 0 0 var(--ink), 2px 0 0 0 var(--ink), inset 0 -2px 0 0 var(--parch-lo); }
-.tp-btn:hover { color: var(--ink-soft); transform: translateY(-2px); }
-.tp-btn:focus-visible, #tp-range:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
-#tp-range { -webkit-appearance: none; appearance: none; width: 120px; min-width: 0; flex: 1 1 auto; height: 14px; margin: 0; background: transparent; cursor: pointer; }
-#tp-range::-webkit-slider-runnable-track { height: 3px; background: var(--ink); }
-#tp-range::-moz-range-track { height: 3px; background: var(--ink); }
-#tp-range::-webkit-slider-thumb { -webkit-appearance: none; width: 8px; height: 14px; margin-top: -5.5px; border: 0; background: var(--parch-hi); box-shadow: 0 0 0 2px var(--ink); }
-#tp-range::-moz-range-thumb { width: 8px; height: 14px; border: 0; border-radius: 0; background: var(--parch-hi); box-shadow: 0 0 0 2px var(--ink); }
+.stage { position: fixed; inset: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.drag .stage, .drag .stage * { cursor: grabbing !important; }
+canvas { display: block; image-rendering: crisp-edges; image-rendering: pixelated; }
+h1, #status { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.hit { position: absolute; left: 0; top: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; visibility: hidden; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+.hit:focus-visible { outline: 3px dashed var(--hi); outline-offset: 3px; }
 
-/* quick repeated taps on the portrait and name toggle the pixelation, so they mustn't zoom the page */
-.portrait, h1 { touch-action: manipulation; }
+/* the plain page: for browsers without scripts or WebGL 2 (boot.js adds .flat), and the only place the photo shows */
+.plain { display: none; }
+.flat .stage { display: none; }
+.flat, .flat body { height: auto; min-height: 100%; overflow: auto; }
+.flat main { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+.flat .plain { display: contents; }
+.flat h1 { position: static; width: auto; height: auto; overflow: visible; clip-path: none; order: 1; font-size: 32px; line-height: 1.2; }
+.plain img { border: 6px solid var(--hi); }
+.plain ul { order: 2; list-style: none; margin: 0; padding: 0; }
+.plain a { display: inline-block; padding: 8px; color: inherit; }
+@media (scripting: none) {
+  .stage { display: none; }
+  html, body { height: auto; min-height: 100%; overflow: auto; }
+  main { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+  .plain { display: contents; }
+  h1 { position: static; width: auto; height: auto; overflow: visible; clip-path: none; order: 1; font-size: 32px; line-height: 1.2; }
+}

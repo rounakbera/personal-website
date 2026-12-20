@@ -1,7 +1,7 @@
 {
   "name": "personal-website",
   "private": true,
-  "description": "Rounak Bera's pixel-forest personal website: static files in public/, deployed as a Cloudflare Worker with static assets.",
+  "description": "Rounak Bera's voxel-world personal website: static files in public/, deployed as a Cloudflare Worker with static assets.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
