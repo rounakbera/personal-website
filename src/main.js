@@ -103,6 +103,7 @@ const fit = (ease) => {
     const vp = vpAt(eyeAt(YAW0, D.pitch, d, ty), ty), P = [[-r, 0], [r, 0]].map(([u, v]) => M4.pt(vp, [(v + u) * Q, 0, (v - u) * Q])), f = D.sea ? 22 : 24, bot = M4.pt(vp, [f, D.low, f]), top = M4.pt(vp, [0, tall, 0]);
     ty += ((bot[1] + top[1]) / 2 - (lo + top1) / 2) * 9; const over = Math.max((top[1] - bot[1]) / (top1 - lo), Math.max(...P.map((p) => Math.abs(p[0]))) / .98); d *= lerp(1, over, .5);
   }
+  d *= lerp(1.08, 1, wide);   // upright screens start a little further out
   const vp = vpAt(eyeAt(YAW0, D.pitch, d, ty), ty), aim = 1 - 2 * (gap + face / 2) / vh; let a = 10, b = 90; for (let k = 0; k < 30; k++) { const y = (a + b) / 2; if (M4.pt(vp, [0, y, 0])[1] < aim) a = y; else b = y; } G = { y: a, aim };
   // where the portrait, name and icons hang, sized so that one of their voxels is one art pixel in the opening view
   const cell = (p) => 2 * M4.pt(vp, p)[3] * Math.tan(FOV / 2) / vh * px, ns = cell([0, a, 0]), hc = 2 * ns * fs, span = 24 * hc + (NAME_W + 7) * 2 * ns, at = (u, y) => [Math.cos(FACE) * u, y, -Math.sin(FACE) * u];
@@ -229,7 +230,7 @@ const tick = (ms) => {
   spin = Math.max(0, spin - dt); popped = Math.max(popped, smooth(.35, .95, intro)); const pop = popped, whirl = (s) => s > 0 ? (1 - s ** 3) * TAU : 0;
   const { hp, np, hc, ns } = SKY, side = Math.abs(Math.cos(cam.yaw - FACE));   // side: how square-on the lettering is
   const blink = T % 4.3 > 4.15, hy = FACE + whirl(spin);
-  if (pop > .02) objs.push({ mesh: blink ? headB : head, m: M4.trs(hp, hy, hc * lerp(.2, 1, pop)), fill: .3 + .1 * night, flat: W.world === 'desert' ? .7 : .5, shadow: false, rim: night > .55, top: 1 }, { mesh: name, m: M4.trs(np, FACE, ns * lerp(.2, 1, pop)), block: 1, top: 1, flat: 1, line: false, shadow: false });
+  if (pop > .02) objs.push({ mesh: blink ? headB : head, m: M4.trs(hp, hy, hc * lerp(.2, 1, pop)), fill: .3 + .1 * night, flat: W.world === 'desert' ? .7 : .5, shadow: false, rim: true, top: 1 }, { mesh: name, m: M4.trs(np, FACE, ns * lerp(.2, 1, pop)), block: 1, top: 1, flat: 1, line: false, shadow: false });
   // the link icons over their landmarks
   const icons = [], lm = new Float32Array(20), up3 = (p) => { const q = M4.pt(VP, p); return [(q[0] * .5 + .5) * vw, (.5 - q[1] * .5) * vh, q[3]]; }, ready = intro > .8 && !leaving;
   for (const l of LINKS) {
@@ -265,7 +266,7 @@ const tick = (ms) => {
   const D = W.D, wc = D.water(W.look);
   R.frame({ g, objs, lm, view, city: W.world === 'city', shadowKey: W.id + ':' + Math.round(intro * 12), bloom: lerp(0, .6, night),
     water: W.water && { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea: D.sea ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0, uWE: D.we } },
-    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
+    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uTall: lerp(1.35, 1, smooth(.6, 1.1, vw / vh)), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
 let firstWorld = null; W = stub(st.world, look(), st.seed); fit();

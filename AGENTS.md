@@ -134,7 +134,7 @@ The page opens on a random world, style and seed (each of the sixteen styles as 
 
 - The canvas is drawn small and scaled up with hard edges. One art pixel is a whole number of the screen's own pixels.
 - The head, name and icons are counted in art pixels, and the art pixel follows whichever of width and height is scarcer. That keeps them in proportion to the world on every screen. Don't give it a fixed minimum size: on landscape phones that made the head bigger than the world.
-- Layout blends from upright to landscape (`wide`, 0 to 1) rather than switching at a breakpoint. The world fits between the head and the bottom edge, with room for the labels.
+- Layout blends from upright to landscape (`wide`, 0 to 1) rather than switching at a breakpoint. The world fits between the head and the bottom edge, with room for the labels; upright screens frame it about 8% further out (owner).
 - **Browser toolbars:** everything is laid out in the visible area with the toolbars showing (`vw` × `vh`, `100svh`). The canvas carries on past it (`view`: rows above, visible and below, in art pixels) and shows more of the same view, through `onCanvas()`, which crops the camera off-centre. Picking and the links use the visible area only. Hiding a toolbar therefore resizes nothing. On a computer there are no extra rows.
 - **Safari 26 on iPhone** draws page pixels behind its status bar and toolbar only when the page is scrolled, and never draws fixed elements there. So in that browser (`BLEED` in `main.js`, `.bleed` in the CSS) the page is `TB` (80 px) taller than the screen and parked at that scroll offset, with touch and wheel scrolling blocked. The canvas is in the page's flow, from `TB` above the visible top to `BB` (160 px) below `100lvh`. Use fixed sizes there (`svh`, `lvh`), never `dvh`.
 - When nothing is being touched the page redraws ten times a second, and not at all in a hidden tab.
@@ -162,7 +162,7 @@ What makes it fast, and should stay that way:
 Keep these unless asked otherwise.
 
 - **Pixel art everywhere:** chunky voxels, a limited palette, no smooth scaling, no anti-aliased text. Not too detailed.
-- **Head:** only the head, no neck or body. It and the name are fixed in the world and don't follow the cursor. The head spins once when clicked. **The name never spins**, and clicking it does nothing.
+- **Head:** only the head, no neck or body, with a pale outline in every world. It and the name are fixed in the world and don't follow the cursor. The head spins once when clicked. **The name never spins**, and clicking it does nothing.
 - **Glasses** are pale 14k gold (`#e3c172`); longer, messier hair at the back; slightly long sideburns; a flat jaw.
 - **Signs** (link labels and "Copied!") are objects in the world: fixed above their icon, facing the opening view, mirrored from behind. They never turn, slide or cover the head and name. "Copied!" replaces the Email label rather than joining it.
 - **Icons** are mirrored from behind and wear a white and dark outline.
@@ -172,7 +172,7 @@ Keep these unless asked otherwise.
 - **Island:** no palm trees; darker blue water; not many clouds, and only a little pollen, snow and leaves.
 - **Ruins:** sandy and drab, properly ruined, with layered sand in the cave walls. No people in the boats.
 - **Alien:** drab rather than garish, but not a single colour; stars don't twinkle. Stars (in any world) fade in with the world and out as it goes.
-- **City:** dense, with soft wall colours and neon kept for signs and screens, so buildings stay readable. Light rain, on a slant. The far towers in the sky rise up with the world (far rows first) and sink as it goes, and the sky toward the bottom is as dark as the nearest towers.
+- **City:** dense, with soft wall colours and neon kept for signs and screens, so buildings stay readable. Light rain, on a slant. The far towers in the sky rise up with the world (far rows first) and sink as it goes; on an upright screen the far rows stand taller (`uTall`), so they show above the city, and the sky toward the bottom is as dark as the nearest towers.
 
 ## Known gaps
 
