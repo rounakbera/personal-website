@@ -82,7 +82,7 @@ The built scripts are ES modules, so the page has to be served over HTTP. The so
 - `.stage` fills the screen: the canvas, then four links and the shuffle button as real, empty `a`/`button` elements (`.hit`). Each frame `main.js` moves them over their icons and landmarks, so focus, middle-click and screen readers work. What a pointer hits is decided by `pick()`, which walks a ray through the voxels: nothing can be clicked through something in front of it.
 - `.plain` is the plain page (photo, name, links), shown when scripts are off (`@media (scripting: none)`), WebGL 2 is missing or a script fails (`boot.js` adds `.flat`). The photo is lazy, so it isn't fetched otherwise.
 - If the graphics context is lost (phones do this to background tabs), the page reloads when it's restored.
-- The page background is the island's opening sky, so nothing flashes before the first frame. `main.js` keeps `html`'s background and `theme-color` at the top colour of the sky, because Safari and Chrome tint their bars with them.
+- The stylesheet's background is the island's opening sky, for the plain page. As soon as it starts, `main.js` sets it to the first world's sky, and the canvas stays hidden until its first frame (before that it's black), so nothing flashes. `main.js` keeps `html`'s background and `theme-color` at the top colour of the sky, because Safari and Chrome tint their bars with them.
 
 ## Accessibility
 
@@ -111,7 +111,7 @@ The built scripts are ES modules, so the page has to be served over HTTP. The so
 
 ## The worlds
 
-The page opens on the island in the current season. Shuffle picks any world, style and seed, never the world and style already showing.
+The page opens on a random world, style and seed (each of the sixteen styles as likely; owner's call, replacing the island in the current season). A style in the hash alone means its own world (`#frost` is the alien world). Shuffle picks any world, style and seed, never the world and style already showing.
 
 | World (`key`) | Styles | Hour | Notes |
 |---|---|---|---|

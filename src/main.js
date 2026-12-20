@@ -22,12 +22,12 @@ const sizes = () => {
   return { full, seen, px: p, w, h, view: { above: BLEED ? Math.ceil(TB / p) : 0, rows: h, below: Math.ceil((full - seen + (BLEED ? BB : 0)) / p) } };
 };
 // the canvas gets its size before its graphics context exists: resizing it later waits for everything the graphics process has queued
-{ const z = sizes(); cv.width = z.w; cv.height = z.view.above + z.h + z.view.below; }
+{ const z = sizes(); cv.width = z.w; cv.height = z.view.above + z.h + z.view.below; cv.style.visibility = 'hidden'; }   // hidden until its first frame: until then it's black
 const R = Renderer(cv), TAU = Math.PI * 2, Q = Math.SQRT1_2;
 const L3 = (c) => c.map((v) => (v / 255) ** 2.2), hx = (h) => hex(h).map((v) => v / 255);
 
 /* ---------- what to show: #world, optionally -seed21 and a style: -winter, -greece, -frost, -dusk (choose() in make.js) ---------- */
-const first = { hash: location.hash, seed: 1 + Math.floor(Math.random() * 99999), rnd: [0, 0, 0, 0].map(Math.random) };
+const first = { hash: location.hash, seed: 1 + Math.floor(Math.random() * 99999), rnd: [0, 0, 0, 0, 0].map(Math.random) };
 const { st, LOOK } = choose(first.hash, first.seed, first.rnd), look = () => LOOK[st.world];
 // a helper thread builds each next world (js/worker.js); it's started once the first world is on screen, and if it can't be, or
 // fails, the world is built here instead
@@ -51,6 +51,8 @@ const sky = (t, world, look) => {
   if (world === 'desert') tw(RUINS[look].sky, [[14, 13, 30], [36, 30, 40], [78, 60, 52]], .55);
   return { A, B, C, L, W };
 };
+// the page and the browser's bars take the first world's sky at once (the stylesheet has the island's), so nothing flashes before the first frame
+{ const s = `rgb(${sky(HOUR[st.world], st.world, look()).A.map(Math.round)})`; document.documentElement.style.backgroundColor = s; $('meta[name=theme-color]').content = s; }
 
 /* ---------- fixed models ---------- */
 const neon = (l) => { const P = CITY[l]; return P ? new Float32Array([P.a, P.b, P.c, P.t[2]].flatMap((h) => hex(h).map((v) => v / 255))) : new Float32Array(12); };
@@ -278,7 +280,7 @@ const tick = (ms) => {
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
 let firstWorld = null; W = stub(st.world, look(), st.seed); fit();
-requestAnimationFrame((ms) => { frame(ms); performance.mark('site: first frame'); R.want(WORLD_PROGS); setTimeout(() => { firstWorld = makeWorld({ first }).out; dirty = true; }); });   // the world, once the first frame is out
+requestAnimationFrame((ms) => { frame(ms); cv.style.visibility = ''; performance.mark('site: first frame'); R.want(WORLD_PROGS); setTimeout(() => { firstWorld = makeWorld({ first }).out; dirty = true; }); });   // the world, once the first frame is out
 if (BLEED) {   // stay parked: no scrolling by touch or wheel, and any other scroll snaps back
   history.scrollRestoration = 'manual'; const park = () => { if (scrollY !== TB) scrollTo({ top: TB, left: 0, behavior: 'instant' }); };
   park(); for (const e of ['load', 'pageshow', 'resize', 'scroll']) addEventListener(e, park, { passive: true });

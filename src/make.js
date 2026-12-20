@@ -7,13 +7,16 @@ import { WORLDS, moverModel, cloudModel, rockModel, sunModel, moonModel, speckPa
 import { shipModel } from './city.js';
 import { headModel, nameModel, iconModel, signModel, shuffleModel } from './head.js';
 
-const Q = Math.SQRT1_2, SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const Q = Math.SQRT1_2;
 
-// what to show first: the hash may name a world, a style (-winter, -greece, -frost, -dusk) and a seed (-seed21). Otherwise it's the island
-// in this season; the other worlds get a style from rnd, one number per world, so the page and the worker come to the same answer
+// what to show first: the hash may name a world, a style (-winter, -greece, -frost, -dusk) and a seed (-seed21). Whatever it leaves out is
+// random: any of the sixteen styles, each as likely (rnd[4]), and a style for each of the other worlds (rnd[0..3])
 export function choose(hash, seed, rnd) {
-  const st = { world: 'island', seed }, LOOK = Object.fromEntries(Object.entries(WORLDS).map(([k, w], i) => [k, k === 'island' ? SEASONS[(Math.floor(((new Date().getMonth() + 1) % 12) / 3) + 3) % 4] : w.looks[Math.floor(rnd[i] * w.looks.length)][0]]));
-  for (const p of hash.slice(1).split('-')) { if (WORLDS[p]) st.world = p; else if (Object.keys(WORLDS).some((k) => WORLDS[k].looks.some(([q]) => q === p) && (LOOK[k] = p))) continue; else if (/^seed\d+$/.test(p)) st.seed = +p.slice(4); }
+  const all = Object.entries(WORLDS).flatMap(([k, w]) => w.looks.map(([q]) => [k, q])), [w0, q0] = all[Math.min(all.length - 1, Math.floor(rnd[4] * all.length))];
+  const st = { world: w0, seed }, LOOK = Object.fromEntries(Object.entries(WORLDS).map(([k, w], i) => [k, k === w0 ? q0 : w.looks[Math.floor(rnd[i] * w.looks.length)][0]]));
+  let named = false, styled = null;
+  for (const p of hash.slice(1).split('-')) { if (WORLDS[p]) { st.world = p; named = true; } else if (Object.keys(WORLDS).some((k) => WORLDS[k].looks.some(([q]) => q === p) && (LOOK[k] = p) && (styled = k))) continue; else if (/^seed\d+$/.test(p)) st.seed = +p.slice(4); }
+  if (!named && styled) st.world = styled;   // a style alone means its own world
   return { st, LOOK };
 }
 
