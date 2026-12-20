@@ -110,10 +110,10 @@ void main(){
 const VS2 = `#version 300 es
 void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,.9999,1.);}`;
 const FSKY = `#version 300 es
-precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uPx,uNight,uT,uYaw,uPit,uStar,uTown; uniform vec3 uStarC; out vec4 o;
+precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown; uniform vec3 uStarC; out vec4 o;
 float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.5;}
-void main(){vec2 g=floor(gl_FragCoord.xy/uPx);float y=gl_FragCoord.y/uR.y;float n=26.;y=clamp(floor(y*8.+b4(g)*.9)/7.,0.,1.);
+void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCoord.y-uLow)/uR.y;float n=26.;y=clamp(floor(y*8.+b4(g)*.9)/7.,0.,1.);
  vec3 c=y>.5?mix(uB,uA,(y-.5)*2.):mix(uC,uB,max(0.,y)*2.);
  vec2 s=g+floor(vec2(uYaw*260./uPx*3.,-uPit*260./uPx*3.));vec2 k=floor(s/13.);vec2 l=s-k*13.;float r=h(k);vec2 q=1.+floor(vec2(h(k+7.),h(k+13.))*11.);
  // steady stars, each with its own brightness
@@ -234,7 +234,7 @@ export function Renderer(cv) {
     for (const o of objs) if (o.shadow !== false) { use(P.sh, { uM: o.m, uWorld: o.world ? 1 : 0 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindFramebuffer(gl.FRAMEBUFFER, sF); gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.depthMask(false); gl.disable(gl.DEPTH_TEST); use(P.sky, { ...sky, uR: [W, H] }); gl.bindVertexArray(none); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false); gl.disable(gl.DEPTH_TEST); use(P.sky, { ...sky, uR: [W, S.view.rows], uLow: S.view.below }); gl.bindVertexArray(none); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shT);
     use(P.main, { ...g, uSh: 0, uLm: S.lm });
     const draw = (o) => { use(P.main, { uM: o.m, uWorld: o.world ? 1 : 0, uFill: o.fill || 0, uFlat: o.flat || 0, uBlock: o.block ? 1 : 0, uGrad: o.grad || [0, 0], uAlpha: o.ghost ? .15 : o.icon ? .5 : o.block ? .55 : o.line === false ? .4 : o.rim ? .7 : 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); };

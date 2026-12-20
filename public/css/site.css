@@ -8,11 +8,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 body { background: linear-gradient(#3a7ed5, #74abe4 50%, #d2d5cb); color: var(--ink); font: 18px/1.5 ui-monospace, "Courier New", monospace; }
 [hidden] { display: none !important; }
 
-.stage { position: fixed; inset: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.stage { position: fixed; top: 0; left: 0; width: 100%; height: 100%; height: 100lvh; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .drag .stage, .drag .stage * { cursor: grabbing !important; }
-canvas { display: block; image-rendering: crisp-edges; image-rendering: pixelated; }
+canvas { position: absolute; left: 0; display: block; image-rendering: crisp-edges; image-rendering: pixelated; }
 h1, #status { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .hit { position: absolute; left: 0; top: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; visibility: hidden; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+/* Safari on iPhone (main.js adds .bleed): the page is --off taller than the screen and parked at that scroll offset, so Safari draws the
+   canvas behind its status bar and toolbar. Fixed sizes only (svh, lvh), so hiding the toolbar moves nothing */
+.bleed { height: auto; overflow-y: scroll; }
+.bleed body { height: auto; min-height: calc(100lvh + var(--off)); overflow: visible; }
+.bleed .stage { position: absolute; top: var(--off); height: 100svh; overflow: visible; overflow-x: clip; }
 .hit:focus-visible { outline: 3px dashed var(--hi); outline-offset: 3px; }
 
 /* the plain page: for browsers without scripts or WebGL 2 (boot.js adds .flat), and the only place the photo shows */

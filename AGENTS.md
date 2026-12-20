@@ -120,6 +120,8 @@ The page opens on the island in the current season. Shuffle picks any world, sty
 - The canvas is drawn small and scaled up with hard edges. One art pixel is a whole number of the screen's own pixels.
 - The head, name and icons are counted in art pixels, and the art pixel follows whichever of width and height is scarcer. That keeps them in proportion to the world on every screen. Don't give it a fixed minimum size: on landscape phones that made the head bigger than the world.
 - Layout blends from upright to landscape (`wide`, 0 to 1) rather than switching at a breakpoint. The world fits between the head and the bottom edge, with room for the labels.
+- **Browser toolbars:** everything is laid out in the visible area with the toolbars showing (`vw` × `vh`, `100svh`). The canvas carries on past it (`view`: rows above, visible and below, in art pixels) and shows more of the same view, through `onCanvas()`, which crops the camera off-centre. Picking and the links use the visible area only. Hiding a toolbar therefore resizes nothing. On a computer there are no extra rows.
+- **Safari 26 on iPhone** draws page pixels behind its status bar and toolbar only when the page is scrolled, and never draws fixed elements there. So in that browser (`BLEED` in `main.js`, `.bleed` in the CSS) the page is `TB` (80 px) taller than the screen and parked at that scroll offset, with touch and wheel scrolling blocked. The canvas is in the page's flow, from `TB` above the visible top to `BB` (160 px) below `100lvh`. Use fixed sizes there (`svh`, `lvh`), never `dvh`.
 - When nothing is being touched the page redraws ten times a second, and not at all in a hidden tab.
 
 ## Owner's design decisions
@@ -143,4 +145,3 @@ Keep these unless asked otherwise.
 
 - Frame rate and touch haven't been measured on real phones.
 - The résumé and email icons overlap from some angles, such as from behind.
-- The forest version drew behind Safari 26's bars on iPhone (see `html.bleed` in its history). This one only tints them to match the sky.

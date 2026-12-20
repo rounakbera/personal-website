@@ -58,12 +58,25 @@ let vw = 1, vh = 1, narrow = false, G = { y: 52 }, SKY = null, glide = null;
 const eyeAt = (yaw, pitch, d, ty) => [Math.sin(yaw) * Math.cos(pitch) * d, ty + Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d];
 const vpAt = (eye, ty) => { const p = M4.persp(FOV, vw / vh, 8, 900); return M4.mul(p, M4.look(eye, [0, ty, 0])); };
 let px = 3, real = 0; const ZOOM0 = .6;   // the furthest out it zooms
+// Browser toolbars. Everything is laid out in the visible area with the toolbars showing (vw by vh, 100svh), and the canvas carries on
+// past it, under the toolbars: the same view, only more of it. So hiding a toolbar uncovers more of the world and resizes nothing.
+// Safari 26 on iPhone draws page pixels behind its bars only when the page is scrolled, and never draws fixed elements there. So in that
+// browser (html.bleed) the page is a little taller than the screen and parked at a scroll offset (TB) that the visitor can't change, with the
+// canvas in its flow, from TB px above the visible top to BB px below the bottom with the toolbar hidden (100lvh)
+const BLEED = CSS.supports('-webkit-touch-callout: none') && CSS.supports('font: -apple-system-body') && !navigator.standalone, TB = 80, BB = 160;
+const probe = (h) => { const d = document.createElement('div'); d.style.cssText = `position:fixed;top:0;left:0;width:0;height:${h};visibility:hidden;pointer-events:none`; document.body.append(d); return d; }, svh = probe('100svh'), lvh = probe('100lvh');
+if (BLEED) { document.documentElement.classList.add('bleed'); document.documentElement.style.setProperty('--off', TB + 'px'); }
+let view = { above: 0, rows: 1, below: 0 }, fitted = '';   // in art pixels: the visible rows, and how many more are drawn over and under them
+// the same picture on the taller canvas
+const onCanvas = (m) => { const { above, rows, below } = view, H = above + rows + below, o = m.slice(); for (let i = 0; i < 4; i++) o[i * 4 + 1] = m[i * 4 + 1] * rows / H + m[i * 4 + 3] * (below - above) / H; return o; };
 const fit = (ease) => {
-  vw = innerWidth; vh = innerHeight; narrow = vw / vh < .8; const D = W.D, was = SKY && { ...SKY, dist: cam.dist, ty: cam.ty };
+  const full = Math.max(innerHeight, lvh.offsetHeight), seen = Math.min(innerHeight, svh.offsetHeight || innerHeight), now = [innerWidth, seen, full, devicePixelRatio].join(); if (!ease && now === fitted) return; fitted = now;
+  vw = innerWidth; vh = seen; narrow = vw / vh < .8; const D = W.D, was = SKY && { ...SKY, dist: cam.dist, ty: cam.ty };
   // the portrait, name and icons are counted in art pixels, so the art pixel sets how big they are: it follows whichever of width and height is scarcer,
   // which keeps everything in proportion to the land. It's a whole number of the screen's own pixels; the canvas is drawn small and scaled up with hard edges
   const dpr = Math.max(1, devicePixelRatio || 1), wide = smooth(.7, 1.3, vw / vh), fs = lerp(.78, .88, wide);   // wide: 0 upright to 1 on its side; fs: the portrait against the lettering
-  px = Math.max(1, Math.round(Math.min(vw / 190, vh / 280) * dpr - .15) / dpr); const w = Math.ceil(vw / px), h = Math.ceil(vh / px); R.size(w, h); cv.style.width = w * px + 'px'; cv.style.height = h * px + 'px';
+  px = Math.max(1, Math.round(Math.min(vw / 190, vh / 280) * dpr - .15) / dpr); const w = Math.ceil(vw / px), h = Math.ceil(vh / px);
+  view = { above: BLEED ? Math.ceil(TB / px) : 0, rows: h, below: Math.ceil((full - vh + (BLEED ? BB : 0)) / px) }; const all = view.above + h + view.below; R.size(w, all); cv.style.width = w * px + 'px'; cv.style.height = all * px + 'px'; cv.style.top = -view.above * px + 'px';
   const bar = 48 / vh, r = lerp(27, 36, wide), lo = -1 + bar * (D.low < -10 ? .55 : 1); const tall = Math.max(21, ...W.marks.map((p) => p.y + p.h + 8)) + 10; let d = 120, ty = 14;   // tall: the highest icon's top, which has to clear the portrait
   // the portrait keeps its size on screen, so the land fits beneath it and it hangs just under the top edge
   const face = 34 * fs * 2 * px, gap = lerp(vh * .07, px * 8, wide), top1 = 1 - 2 * (gap + face + lerp(vh * .08, 4, wide)) / vh;
@@ -83,7 +96,7 @@ const fit = (ease) => {
   glide = ease === true && was ? { t: real, was, now: { ...SKY, dist: d, ty } } : null; if (!glide) { cam.dist = d; cam.ty = ty; } else Object.assign(SKY, { hp: was.hp, np: was.np, hc: was.hc, ns: was.ns });
   // rain and snow fill everything that can be seen with the view zoomed all the way out, so there's more of it, not thicker, on a bigger view
   const sp = D.specks?.(W.look); if (sp?.[0] === 6 || sp?.[0] === 1) { const snow = sp[0] === 1;
-    const far = d / ZOOM0, hh = far * Math.tan(FOV / 2) * 1.15, R0 = far * Math.sin(Math.atan(Math.tan(FOV / 2) * vw / vh)) * 1.2 + hh * .42, span = { R: Math.max(90, R0), top: ty + hh + 12, low: ty - hh - 12 };
+    const far = d / ZOOM0, hh = far * Math.tan(FOV / 2) * 1.15, R0 = far * Math.sin(Math.atan(Math.tan(FOV / 2) * vw / vh)) * 1.2 + hh * .42, span = { R: Math.max(90, R0), top: ty + hh * (1 + 2 * view.above / h) + 12, low: ty - hh * (1 + 2 * view.below / h) - 12 };
     if (!W.span || ['R', 'top', 'low'].some((k) => Math.abs(W.span[k] - span[k]) > 6)) { W.span = span; const n = Math.min(2400, Math.round(snow ? sp[1] / 8000 * span.R * 2 * span.top : sp[1] / 39000 * span.R * 2 * (span.top - span.low))); W.specks = { uKind: sp[0], n, uSz: sp[2] }; R.uploadSpecks(speckPaths(sp[0], n, sp[3], W.vox, W.seed, D.sea, 74, span)); }
   }
   dirty = true;
@@ -171,7 +184,7 @@ const frame = (ms) => {
   const base = L3(mix(S.B, S.A, .4)), hor = L3(S.C), sunC = mix([.28, .38, .62], mix([.92, .86, .74], [1.05, .62, .34], W.world === 'desert' ? Math.max(.12, S.W) : S.W), S.L);
   const skyC = base.map((v, i) => v * .22 + lerp([.3, .33, .5][i], [.27, .27, .28][i], S.L)), gndC = hor.map((v, i) => v * .12 + lerp([.2, .22, .36][i], .3, S.L));
   const c = [0, 8, 0], sEye = c.map((v, i) => v + sd[i] * 130), SM = M4.mul(M4.ortho(58, 10, 260), M4.look(sEye, c));
-  const g = { uVP: VP, uSM: SM, uT: T, uIn: intro, uNight: night, uSun: sd, uSunC: sunC, uSkyC: skyC, uGndC: gndC, uHaze: hor, uEye: eye, ...(W.P ? { uNeon: neon(W.look) } : {}) };
+  const g = { uVP: onCanvas(VP), uSM: SM, uT: T, uIn: intro, uNight: night, uSun: sd, uSunC: sunC, uSkyC: skyC, uGndC: gndC, uHaze: hor, uEye: eye, ...(W.P ? { uNeon: neon(W.look) } : {}) };
   const objs = [{ mesh: W.mesh, m: M4.trs([0, 0, 0]), world: 1, fill: .55 * smooth(0, -.35, cam.pitch) }], ease = 1 - (1 - intro) ** 3;
   let orb = null; if (SKY.orb) {
     const { x, y, z } = SKY.orb, t = ((cam.yaw - YAW0 + Math.PI) % TAU + TAU) % TAU - Math.PI, off = SLOW * t + (1 - SLOW) * Math.PI * (t / Math.PI) ** 3, ax = x + off, ay = y + SLOW * (cam.pitch - W.D.pitch);
@@ -229,12 +242,17 @@ const frame = (ms) => {
     cast = { eye, name: icons[icons.length - 1], r: [f[0], f[4], f[8]], u: [f[1], f[5], f[9]], f: [-f[2], -f[6], -f[10]], icons, boxes: objs.flatMap((o) => clouds.some((c) => c.mesh === o.mesh) ? [W.world === 'alien' ? box(o, [-4, -4, -4], [4, 4, 4]) : W.world === 'city' ? box(o, [-11, -5, -4], [11, 4, 4]) : box(o, [-6, 0, -6], [6, 4, 6])] : o.mesh === mover ? [W.mover === 'ufo' ? box(o, [-5, -2, -5], [5, 3, 5]) : box(o, [-3, -1, -3], [3, 9, 3])] : []) };
   }
   const D = W.D, wc = D.water(W.look);
-  R.frame({ g, objs, lm, bloom: lerp(0, .6, night),
+  R.frame({ g, objs, lm, view, bloom: lerp(0, .6, night),
     water: { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea: D.sea ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0, uWE: D.we } },
     sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
 build(); fit(); requestAnimationFrame(frame);
+if (BLEED) {   // stay parked: no scrolling by touch or wheel, and any other scroll snaps back
+  history.scrollRestoration = 'manual'; const park = () => { if (scrollY !== TB) scrollTo({ top: TB, left: 0, behavior: 'instant' }); };
+  park(); for (const e of ['load', 'pageshow', 'resize', 'scroll']) addEventListener(e, park, { passive: true });
+  document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false }); addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+}
 // a phone may take the graphics memory back while the page is away; start over when it returns
 cv.addEventListener('webglcontextlost', (e) => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
 window.__world = { icons: () => cast.icons, mix: MIX, head: () => spin, calm: () => intro === 1 && !leaving && !cam.to && !glide, w: () => W, links: LINKS, orb: () => SKY.orb && [(Math.tan(SKY.orb.x) / Math.tan(FOV / 2) * vh / vw * .5 + .5) * vw, (.5 - Math.tan(SKY.orb.y) / Math.tan(FOV / 2) * .5) * vh, SKY.orb.r * px], cam, st, pick, set: (o) => { cam.to = null; Object.assign(cam, o); } };
