@@ -51,6 +51,7 @@ public/                 everything served to the browser (the Worker's static as
     portrait-pixel.png  48×48 pixel-art portrait (hand-tuned; see Portrait); X-Robots-Tag noindex
     portrait.jpg        320 px photo the portrait reveals on hover; the one image meant for search
     icons/              seasonal favicons: {spring,summer,autumn,winter}-{32,192}.png, -180.png apple-touch on parchment
+mockups/voxel/          3D voxel mockup of a possible next version; never deployed (see Voxel mockup)
 wrangler.jsonc          Cloudflare Workers config (static assets from public/, custom domain rounakbera.com)
 package.json            npm scripts `dev` / `deploy`; Wrangler as the only (dev) dependency
 AGENTS.md               this file
@@ -259,6 +260,18 @@ Keep these unless asked otherwise.
   - The current art (msG48) is approved, including the measured mouth position and the original eyes.
   - A symmetric-eyes edit was rejected.
   - The glasses frames are thin and pale gold.
+
+## Voxel mockup (`mockups/voxel/`)
+
+A try-out of a 3D version of the site: a voxel diorama to turn and zoom, with the owner's voxel head and name above it and four landmarks as the links. It's outside `public/`, so it's never deployed and the live site doesn't use it. No dependencies and no build: ES modules and a small hand-written WebGL2 renderer.
+
+- **Run:** `python3 -m http.server 8123 -d mockups/voxel`, then open `http://localhost:8123/`. The hash pins a view: `#city-seed21-neon` (world, seed, style).
+- **Worlds**, four styles each: `island` (seasons), `desert` (the toolbar's Ruins: Egypt, Greece, Maya, Babylon), `alien` and `city`. Each has its own fixed hour; there's no clock.
+- **Files:** `main.js` (camera, sizing, input, frame loop), `worlds.js` (island, desert, alien, and rain/snow/leaves), `ruins.js`, `city.js`, `head.js` (head, name, icons, signs), `vox.js` (models and mesher), `gl.js` (renderer and shaders), `art.js`.
+- **Colours** snap to one small palette in the last pass, with a few slots swapped per style.
+- **Sizing** (`fit()` in `main.js`): head, name and icons are counted in art pixels, and the art pixel follows the scarcer of width and height, so proportions hold on every screen.
+- **Owner's rules:** the name never spins (head and icons do, on click); signs are fixed objects in the world, mirrored from behind; on touch, the first tap shows a link's label and the second follows it.
+- **Mockup only:** the toolbar at the bottom, and the Google-hosted font it uses. Neither belongs on the real page.
 
 ## Open work
 
