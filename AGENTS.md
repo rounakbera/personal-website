@@ -31,7 +31,10 @@ Rounak Bera's one-page personal website. A small voxel world floats on the scree
 
 ```
 src/                    the scripts, as written (bundled into public/js/ by build.mjs)
-  boot.js               seasonal favicon; starts main.js, or shows the plain page if it can't run
+  boot.js               seasonal favicon; picks the first world (choose.js) and gives the page its sky; starts main.js, or shows the plain page if it can't run
+  choose.js             what to show first, from the hash and random numbers; no imports, so boot.js can use it early
+  start.js              null as written; the build puts each world's styles and each style's opening sky here, for boot.js
+  sky.js                the sky's colours by the hour, per world and style
   main.js               which world to show, startup order, sky colours, camera and sizing (fit()), pointer, links, labels, the frame loop
   make.js               builds a world or the fixed models (head, name, icons, signs) and meshes them; used by main.js and worker.js
   worker.js             the helper thread: builds the next world during a shuffle
@@ -82,7 +85,7 @@ The built scripts are ES modules, so the page has to be served over HTTP. The so
 - `.stage` fills the screen: the canvas, then four links and the shuffle button as real, empty `a`/`button` elements (`.hit`). Each frame `main.js` moves them over their icons and landmarks, so focus, middle-click and screen readers work. What a pointer hits is decided by `pick()`, which walks a ray through the voxels: nothing can be clicked through something in front of it.
 - `.plain` is the plain page (photo, name, links), shown when scripts are off (`@media (scripting: none)`), WebGL 2 is missing or a script fails (`boot.js` adds `.flat`). The photo is lazy, so it isn't fetched otherwise.
 - If the graphics context is lost (phones do this to background tabs), the page reloads when it's restored.
-- The stylesheet's background is the island's opening sky, for the plain page. As soon as it starts, `main.js` sets it to the first world's sky, and the canvas stays hidden until its first frame (before that it's black), so nothing flashes. `main.js` keeps `html`'s background and `theme-color` at the top colour of the sky, because Safari and Chrome tint their bars with them.
+- The stylesheet's background is the island's opening sky, for the plain page. `boot.js`, the first script to run, picks the first world and paints the page in that style's sky (`start.js`, baked by the build), and the canvas stays hidden until its first frame (before that it's black), so nothing flashes. `main.js` keeps `html`'s background and `theme-color` at the top colour of the sky, because Safari and Chrome tint their bars with them.
 
 ## Accessibility
 
@@ -168,8 +171,8 @@ Keep these unless asked otherwise.
 - **The sun or planet** is visible in the opening view on every screen, and barely moves as the world turns. The ruins' sun has a bottom-to-top gradient.
 - **Island:** no palm trees; darker blue water; not many clouds, and only a little pollen, snow and leaves.
 - **Ruins:** sandy and drab, properly ruined, with layered sand in the cave walls. No people in the boats.
-- **Alien:** drab rather than garish, but not a single colour; stars don't twinkle.
-- **City:** dense, with soft wall colours and neon kept for signs and screens, so buildings stay readable. Light rain, on a slant.
+- **Alien:** drab rather than garish, but not a single colour; stars don't twinkle. Stars (in any world) fade in with the world and out as it goes.
+- **City:** dense, with soft wall colours and neon kept for signs and screens, so buildings stay readable. Light rain, on a slant. The far towers in the sky rise up with the world (far rows first) and sink as it goes, and the sky toward the bottom is as dark as the nearest towers.
 
 ## Known gaps
 

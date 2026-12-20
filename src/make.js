@@ -3,22 +3,16 @@
 import { meshFast as mesh } from './wmesh.js';
 import { Model } from './vox.js';
 import BAKED from './baked.js';
+import { choose as chooseFrom } from './choose.js';
 import { WORLDS, moverModel, cloudModel, rockModel, sunModel, moonModel, speckPaths } from './worlds.js';
 import { shipModel } from './city.js';
 import { headModel, nameModel, iconModel, signModel, shuffleModel } from './head.js';
 
 const Q = Math.SQRT1_2;
 
-// what to show first: the hash may name a world, a style (-winter, -greece, -frost, -dusk) and a seed (-seed21). Whatever it leaves out is
-// random: any of the sixteen styles, each as likely (rnd[4]), and a style for each of the other worlds (rnd[0..3])
-export function choose(hash, seed, rnd) {
-  const all = Object.entries(WORLDS).flatMap(([k, w]) => w.looks.map(([q]) => [k, q])), [w0, q0] = all[Math.min(all.length - 1, Math.floor(rnd[4] * all.length))];
-  const st = { world: w0, seed }, LOOK = Object.fromEntries(Object.entries(WORLDS).map(([k, w], i) => [k, k === w0 ? q0 : w.looks[Math.floor(rnd[i] * w.looks.length)][0]]));
-  let named = false, styled = null;
-  for (const p of hash.slice(1).split('-')) { if (WORLDS[p]) { st.world = p; named = true; } else if (Object.keys(WORLDS).some((k) => WORLDS[k].looks.some(([q]) => q === p) && (LOOK[k] = p) && (styled = k))) continue; else if (/^seed\d+$/.test(p)) st.seed = +p.slice(4); }
-  if (!named && styled) st.world = styled;   // a style alone means its own world
-  return { st, LOOK };
-}
+// what to show first (choose.js), with this site's worlds and their styles
+export const LOOKS = Object.fromEntries(Object.entries(WORLDS).map(([k, w]) => [k, w.looks.map(([q]) => q)]));
+export const choose = (hash, seed, rnd) => chooseFrom(hash, seed, rnd, LOOKS);
 
 const take = (m, opt, moved) => { const g = mesh(m, opt); moved.push(g.data.buffer, g.ix.buffer); return { data: g.data, ix: g.ix, nx: m.nx, ny: m.ny }; };
 

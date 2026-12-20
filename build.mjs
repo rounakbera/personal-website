@@ -1,5 +1,5 @@
-// Builds the site's scripts: everything in src/ bundled and minified into public/js/ (main.js and worker.js share shared.js), the fixed
-// models baked in (see src/baked.js), and index.html's preload list kept to match. The output is committed, so Cloudflare runs no build.
+// Builds the site's scripts: everything in src/ bundled and minified into public/js/ (boot.js, main.js and worker.js, and shared-*.js chunks
+// for the code they share), the head and each style's sky colour baked in (see src/baked.js), and index.html's preload list kept to match. The output is committed, so Cloudflare runs no build.
 //   node build.mjs           build
 //   node build.mjs --check   fail if public/js isn't what the sources build to (run before committing)
 import { build } from 'esbuild';
@@ -29,11 +29,17 @@ for (const k of names) {
 export const baked = `export default { names: ${JSON.stringify(names)}, data: '${Buffer.from(bytes).toString('base64')}' };`;
 if (process.env.BAKE_ONLY) { writeFileSync(process.env.BAKE_ONLY, baked); process.exit(0); }
 
+// ---- for boot.js: each world's styles, and each style's opening sky: top, middle and bottom ----
+const { WORLDS } = await import('./src/worlds.js'), { HOUR, sky } = await import('./src/sky.js');
+const looks = Object.fromEntries(Object.entries(WORLDS).map(([k, w]) => [k, w.looks.map(([q]) => q)]));
+const rgb = (c) => `rgb(${c.map(Math.round)})`, skies = Object.fromEntries(Object.entries(looks).flatMap(([k, qs]) => qs.map((q) => { const s = sky(HOUR[k], k, q); return [k + ':' + q, [rgb(s.A), rgb(s.B), rgb(s.C)]]; })));
+const start = `export default ${JSON.stringify({ looks, skies })};`;
+
 // ---- the bundle ----
 const r = await build({
   entryPoints: ['src/boot.js', 'src/main.js', 'src/worker.js'], bundle: true, splitting: true, format: 'esm', minify: true, target: 'es2022',
-  outdir: out, entryNames: '[name]', chunkNames: 'shared', legalComments: 'none', write: true, metafile: true, logLevel: 'warning',
-  plugins: [{ name: 'baked', setup(b) { b.onLoad({ filter: /src[\\/]baked\.js$/ }, () => ({ contents: baked, loader: 'js' })); } }],
+  outdir: out, entryNames: '[name]', chunkNames: 'shared-[hash]', legalComments: 'none', write: true, metafile: true, logLevel: 'warning',
+  plugins: [{ name: 'baked', setup(b) { b.onLoad({ filter: /src[\\/]baked\.js$/ }, () => ({ contents: baked, loader: 'js' })); b.onLoad({ filter: /src[\\/]start\.js$/ }, () => ({ contents: start, loader: 'js' })); } }],
 });
 const files = readdirSync(out).filter((f) => f.endsWith('.js')).sort();
 

@@ -3,7 +3,7 @@ import { choose, makeWorld, makeFixed } from './make.js';
 import { Renderer, M4 } from './gl.js';
 import { WORLDS, speckPaths, ruinPal, SEA_PAL, alienPal } from './worlds.js';
 import { CITY, cityPal } from './city.js';
-import { RUINS } from './ruins.js';
+import { HOUR, sky } from './sky.js';
 import { SHUF, NAME_W, NAME, ICON_D } from './head.js';
 
 const $ = (s) => document.querySelector(s), cv = $('#world');
@@ -27,7 +27,7 @@ const R = Renderer(cv), TAU = Math.PI * 2, Q = Math.SQRT1_2;
 const L3 = (c) => c.map((v) => (v / 255) ** 2.2), hx = (h) => hex(h).map((v) => v / 255);
 
 /* ---------- what to show: #world, optionally -seed21 and a style: -winter, -greece, -frost, -dusk (choose() in make.js) ---------- */
-const first = { hash: location.hash, seed: 1 + Math.floor(Math.random() * 99999), rnd: [0, 0, 0, 0, 0].map(Math.random) };
+const first = globalThis.__first || { hash: location.hash, seed: 1 + Math.floor(Math.random() * 99999), rnd: [0, 0, 0, 0, 0].map(Math.random) };   // boot.js makes it
 const { st, LOOK } = choose(first.hash, first.seed, first.rnd), look = () => LOOK[st.world];
 // a helper thread builds each next world (js/worker.js); it's started once the first world is on screen, and if it can't be, or
 // fails, the world is built here instead
@@ -38,19 +38,8 @@ const startHelper = () => { try { helper = new Worker(new URL('./worker.js', imp
 const ask = (job) => new Promise((ok, no) => { if (!helper) return no(Error('no helper')); const id = ++asked; waiting.set(id, { ok, no }); helper.postMessage({ id, job }); }).catch(() => makeWorld(job).out);
 
 // every world keeps the hour that suits it. LIGHT: how its light falls, as [right, up, toward the visitor] in the opening view
-const HOUR = { island: 15, desert: 7.4, alien: 11, city: 11 }, LIGHT = { island: [.5, .95, .5], desert: [-.75, .62, .5], alien: [-.45, .9, .5], city: [-.35, .9, .5] };
+const LIGHT = { island: [.5, .95, .5], desert: [-.75, .62, .5], alien: [-.45, .9, .5], city: [-.35, .9, .5] };
 
-/* ---------- sky: colours by the hour, with a twist per world ---------- */
-const K = [[0, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [3.75, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [4.75, [16, 18, 52], [40, 38, 90], [92, 62, 112], .05, .15], [5.75, [28, 32, 82], [78, 64, 122], [196, 110, 120], .2, .45], [6.75, [60, 96, 170], [190, 140, 160], [250, 180, 120], .55, .6], [7.75, [66, 124, 206], [160, 170, 200], [245, 205, 160], .85, .35], [9, [70, 140, 220], [120, 180, 235], [190, 225, 240], 1, .08], [12, [52, 128, 222], [104, 172, 236], [180, 220, 244], 1, 0], [16, [60, 126, 210], [120, 170, 225], [220, 210, 190], 1, .12], [17.5, [62, 104, 184], [170, 150, 170], [245, 190, 130], .85, .5], [18.75, [64, 80, 150], [200, 120, 120], [250, 170, 90], .65, .8], [19.75, [40, 40, 96], [120, 70, 120], [230, 110, 80], .35, .7], [20.75, [22, 24, 64], [56, 46, 104], [120, 70, 110], .14, .35], [22.25, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [24, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0]];
-const sky = (t, world, look) => {
-  if (world === 'alien') return { A: [9, 6, 24], B: [26, 14, 52], C: [62, 24, 84], L: .22, W: 0 };   // deep space: no day or night here
-  if (world === 'city') { const s = CITY[look].sky; return { A: s.slice(0, 3), B: s.slice(3, 6), C: s.slice(6), L: .42, W: 0 }; }
-  let i = 0; while (i < K.length - 2 && K[i + 1][0] <= t) i++; const a = K[i], b = K[i + 1], f = (t - a[0]) / (b[0] - a[0]);
-  let [A, B, C] = [1, 2, 3].map((k) => mix(a[k], b[k], f)); const L = lerp(a[4], b[4], f), W = lerp(a[5], b[5], f);
-  const tw = (d, n, k) => { const c = [0, 1, 2].map((j) => mix(n[j], d[j], L)); A = mix(A, c[0], k); B = mix(B, c[1], k); C = mix(C, c[2], k); };
-  if (world === 'desert') tw(RUINS[look].sky, [[14, 13, 30], [36, 30, 40], [78, 60, 52]], .55);
-  return { A, B, C, L, W };
-};
 // the page and the browser's bars take the first world's sky at once (the stylesheet has the island's), so nothing flashes before the first frame
 { const s = `rgb(${sky(HOUR[st.world], st.world, look()).A.map(Math.round)})`; document.documentElement.style.backgroundColor = s; $('meta[name=theme-color]').content = s; }
 
@@ -276,7 +265,7 @@ const tick = (ms) => {
   const D = W.D, wc = D.water(W.look);
   R.frame({ g, objs, lm, view, city: W.world === 'city', shadowKey: W.id + ':' + Math.round(intro * 12), bloom: lerp(0, .6, night),
     water: W.water && { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea: D.sea ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0, uWE: D.we } },
-    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
+    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
 let firstWorld = null; W = stub(st.world, look(), st.seed); fit();

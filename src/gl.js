@@ -120,7 +120,7 @@ void main(){
 const VS2 = `#version 300 es
 void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,.9999,1.);}`;
 const FSKY = `#version 300 es
-precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown; uniform vec3 uStarC; out vec4 o;
+precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown,uRise; uniform vec3 uStarC; out vec4 o;   // uRise: 0 to 1 as the world arrives, back to 0 as it goes
 float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.5;}
 void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCoord.y-uLow)/uR.y;float n=26.;y=clamp(floor(y*8.+b4(g)*.9)/7.,0.,1.);
@@ -128,11 +128,12 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
  vec2 s=g+floor(vec2(uYaw*260./uPx*3.,-uPit*260./uPx*3.));vec2 k=floor(s/13.);vec2 l=s-k*13.;float r=h(k);vec2 q=1.+floor(vec2(h(k+7.),h(k+13.))*11.);
  // steady stars, each with its own brightness
  float st=step(1.-.2*uStar,r)*step(abs(l.x-q.x)+abs(l.y-q.y),.5);
- c=mix(c,uStarC,st*max(0.,uNight*1.3-.3)*(.35+.65*h(k+5.)));
- // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps, their feet lost in the glow
+ c=mix(c,uStarC,st*max(0.,uNight*1.3-.3)*(.35+.65*h(k+5.))*smoothstep(.1,.9,uRise));   // they fade in with the world
+ // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps. They rise up
+ // with the world, the far rows first, and the sky darkens to the nearest row's tone toward the bottom, so the city stands on something
  
 #ifdef TOWN
- for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor((uPit-.075)*sp*.8));
+ for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor((uPit-.075)*sp*.8)+floor((1.-up0)*uR.y*.55));
   float best=0.,win=0.,red=0.;
   for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id=floor(X/w),lx=X-id*w,r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),cl=.5+.5*sin(id*w*.021+f*2.1)*sin(id*w*.0083+f*4.7+1.);
    float top=floor(uR.y*(mix(.25,.05,n)+cl*mix(.19,.11,n)+r1*r1*r1*mix(.2,.26,n))),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
@@ -142,7 +143,8 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
    float q=h(vec2(floor(lx/2.)+id*7.,floor(p.y/3.)+f*31.+o*9.));q=fract(q+floor(uT*.05+q*37.)*.618);float lit=b*step(a+1.,lx)*step(lx,e-2.)*step(p.y,t-3.)*step(1.,mod(p.y,3.))*step(mod(p.y,3.),1.5)*step(mix(.9,.8,n),q);
    if(max(b,mast)>.5){best=1.;win=lit;red=mast*(1.-b)*step(top+4.+floor(r2*9.),p.y);}}
   float up=clamp(p.y/(uR.y*mix(.34,.26,n)),0.,1.);vec3 tone=mix(mix(uB,uC,.5),mix(uA,uB,.25),pow(n,.7));
-  c=mix(c,tone,best*(.12+.88*up)*mix(.6,.92,n));c=mix(c,uStarC,win*up*mix(.22,.5,n));c=mix(c,vec3(.8,.2,.25),red*step(1.5,f)*.7*step(.45,fract(uT*.35+best*f*.23+floor(p.x/w)*.37)));}
+  c=mix(c,tone,best*mix(.6,.92,n));c=mix(c,uStarC,win*up*mix(.22,.5,n));c=mix(c,vec3(.8,.2,.25),red*step(1.5,f)*.7*step(.45,fract(uT*.35+best*f*.23+floor(p.x/w)*.37)));}
+ {float fy=(gl_FragCoord.y-uLow)/uR.y;c=mix(c,mix(uA,uB,.25)*.92+c*.08,smoothstep(.3,.02,fy)*smoothstep(.3,1.,uRise));}   // the ground: as dark as the nearest towers
 #endif
  o=vec4(c,0.);}`;
 // specks: one cube per instance, moved entirely in the shader
