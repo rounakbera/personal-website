@@ -6,6 +6,7 @@ import B64 from './mesh-wasm.js';
 
 let X = null;
 try { X = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(B64), (c) => c.charCodeAt(0)))).exports; } catch { X = null; }
+export const wasm = !!X;   // whether the WebAssembly one is in use
 
 export function meshFast(m, { glow = false, centre = false, floor = false } = {}) {
   if (!X) return mesh(m, { glow, centre, floor });

@@ -6,8 +6,10 @@ Knowledge for anyone (human or agent) working on this site. Read this before cha
 
 Rounak Bera's one-page personal website. A small voxel world floats on the screen, drawn as chunky pixel art, and can be turned and zoomed. The owner's voxel head and name hang above it, and four tall landmarks carry the links. A shuffle button beside the name swaps in another world.
 
-- **Static, no frameworks, no build step, no runtime dependencies.** Plain HTML, CSS and vanilla JS, with a small hand-written WebGL 2 renderer. Keep it that way. The only package is Wrangler, a dev dependency used to preview and deploy.
-- The one exception is the voxel mesher, also written in Rust (`wasm/`) and compiled to WebAssembly. Its output, `public/js/mesh-wasm.js`, is committed, so deploying needs no Rust; rebuild it with `wasm/build.sh` after changing `wasm/src/lib.rs`. The JavaScript mesher in `vox.js` gives exactly the same result and is used wherever WebAssembly isn't available: keep the two in step.
+- **Static, no frameworks, no runtime dependencies.** Plain HTML, CSS and vanilla JS, with a small hand-written WebGL 2 renderer. Keep it that way.
+- **One build step, whose output is committed.** The scripts are written in `src/` and `build.mjs` bundles them with esbuild into `public/js/` (minified, the head baked in, `index.html`'s preload list kept to match). The built files are committed, so Cloudflare builds nothing and deploying needs only Wrangler. **After changing anything in `src/`, run `npm run build` and commit `public/` with it**; `npm run check` fails if they disagree (`npm run deploy` runs it first).
+- The voxel mesher is also written in Rust (`wasm/`) and compiled to WebAssembly. Its output, `src/mesh-wasm.js`, is committed too, so building needs no Rust; rebuild it with `wasm/build.sh` after changing `wasm/src/lib.rs`. The JavaScript mesher in `vox.js` gives exactly the same result and is used wherever WebAssembly isn't available: keep the two in step (`node perf/mesh.mjs` checks).
+- The packages are dev dependencies only: Wrangler (preview, deploy) and esbuild (build).
 - No fonts, images or models are downloaded: every letter, icon and building is generated from code as voxels.
 - Source lives at `github.com/rounakbera/personal-website`. The site is served on the owner's own domain (DNS on Cloudflare).
 - **Branches (owner):** whenever you push a new branch, open a pull request for it too.
@@ -19,7 +21,7 @@ Rounak Bera's one-page personal website. A small voxel world floats on the scree
 - First time: `npm install`, then `npx wrangler login` (opens a browser to authorise).
 - **Preview:** `npm run dev` (Wrangler's local server, same behaviour as production). **Deploy:** `npm run deploy`, which serves on `personal-website.<account>.workers.dev`.
 - **Domain:** the site is served at `rounakbera.com` (zone on Cloudflare). The owner set it up in the dashboard, and it's also declared in `wrangler.jsonc` under `routes` (`custom_domain: true`), so a deploy keeps it attached.
-- **Deploy on push (optional):** in the Cloudflare dashboard, connect the Worker to this GitHub repo (*Workers Builds*), with deploy command `npx wrangler deploy` and no build command.
+- **Deploy on push (optional):** in the Cloudflare dashboard, connect the Worker to this GitHub repo (*Workers Builds*), with deploy command `npx wrangler deploy` and no build command (the built files are in the repo).
 - **PR previews:** Workers Builds runs `npx wrangler preview` for non-production branches. With `preview_urls: true` (applied by a production deploy) each one is served at `<branch>-personal-website.<subdomain>.workers.dev`, which Cloudflare marks `noindex`; the build check on the PR links to it.
 - `public/_headers` sets security headers on every response (nosniff, referrer policy, no framing, no camera/mic/location, HSTS for a year incl. subdomains, COOP). Unknown paths return a plain 404 (`not_found_handling: "none"`).
 - **Content-Security-Policy** (on `/` only, so the PDF viewer is unaffected): scripts, styles and images from the site itself only, with no inline scripts, `<style>` blocks or `style` attributes in the markup (setting `el.style` from a script is fine). The only outside origins allowed are Cloudflare Web Analytics' (beacon from static.cloudflareinsights.com, reports to /cdn-cgi/rum on this domain; Cloudflare injects its beacon script for real browsers, not for curl). Anything new from another origin (font, embed) needs a CSP entry. `'wasm-unsafe-eval'` lets the page compile the WebAssembly mesher (it allows nothing else) and `worker-src 'self'` lets it start the helper thread.
@@ -28,24 +30,26 @@ Rounak Bera's one-page personal website. A small voxel world floats on the scree
 ## Files
 
 ```
+src/                    the scripts, as written (bundled into public/js/ by build.mjs)
+  boot.js               seasonal favicon; starts main.js, or shows the plain page if it can't run
+  main.js               which world to show, startup order, sky colours, camera and sizing (fit()), pointer, links, labels, the frame loop
+  make.js               builds a world or the fixed models (head, name, icons, signs) and meshes them; used by main.js and worker.js
+  worker.js             the helper thread: builds the next world during a shuffle
+  worlds.js             the island, ruins and alien worlds; rivers, clouds, boats; specks (snow, leaves, pollen, rain)
+  ruins.js              the four styles of ruins: palettes, landmarks, boats
+  city.js               the city: schemes, buildings, landmarks, cars, airships
+  head.js               head, name, icons, shuffle button, hanging signs
+  baked.js              null as written; the build puts the baked head here
+  wmesh.js              the WebAssembly mesher, with vox.js's mesh() as its fallback
+  mesh-wasm.js          built by wasm/build.sh: the WebAssembly mesher's bytes. Don't edit
+  vox.js                seeded rng, hashes, noise; Model (a grid of voxels) and the mesher, which bakes shade and glow
+  gl.js                 the renderer: shaders (world, water, sky, specks, bloom, final pass), the colour palette, frame order
+  art.js                icon bitmaps
 public/                 everything served to the browser (the Worker's static assets)
   index.html            markup: the stage (canvas and real links), and the plain page
   _headers              response headers for Cloudflare
   css/site.css          all styles
-  js/
-    boot.js             seasonal favicon; starts main.js, or shows the plain page if it can't run
-    main.js             which world to show, sky colours, camera and sizing (fit()), pointer, links, labels, the frame loop
-    worlds.js           the island, ruins and alien worlds; rivers, clouds, boats; specks (snow, leaves, pollen, rain)
-    ruins.js            the four styles of ruins: palettes, landmarks, boats
-    city.js             the city: schemes, buildings, landmarks, cars, airships
-    head.js             head, name, icons, shuffle button, hanging signs
-    make.js             builds a world or the fixed models (head, name, icons, signs) and meshes them; used by main.js and worker.js
-    worker.js           the helper thread: builds the next world during a shuffle
-    wmesh.js            the WebAssembly mesher, with vox.js's mesh() as its fallback
-    mesh-wasm.js        built by wasm/build.sh: the WebAssembly mesher's bytes. Don't edit
-    vox.js              seeded rng, hashes, noise; Model (a grid of voxels) and the mesher, which bakes shade and glow
-    gl.js               the renderer: shaders (world, water, sky, specks, post), the colour palette, frame order
-    art.js              icon bitmaps
+  js/                   built by build.mjs, don't edit: boot.js, main.js and worker.js, and shared.js, the code they share
   rounakbera_resume.pdf the résumé, linked from the scroll icon; X-Robots-Tag noindex
   robots.txt            allow all; points at the sitemap
   sitemap.xml           the one page, with the photo as its image
@@ -53,20 +57,22 @@ public/                 everything served to the browser (the Worker's static as
   assets/
     portrait.jpg        320 px photo: the one image meant for search, and shown on the plain page
     icons/              seasonal favicons: {spring,summer,autumn,winter}-{32,192}.png, -180.png apple-touch on parchment
-wasm/                   the mesher in Rust (src/lib.rs) and build.sh, which writes public/js/mesh-wasm.js
+perf/                   the performance suite: run.mjs (loads in Chromium), mesh.mjs (the two meshers agree), serve.mjs (its test server)
+wasm/                   the mesher in Rust (src/lib.rs) and build.sh, which writes src/mesh-wasm.js
+build.mjs               the build (see above)
 wrangler.jsonc          Cloudflare Workers config (static assets from public/, custom domain rounakbera.com)
-package.json            npm scripts `dev` / `deploy`; Wrangler as the only (dev) dependency
+package.json            npm scripts: build, check, perf, dev, deploy
 AGENTS.md               this file
 ```
 
-The scripts are native ES modules, so the page has to be served over HTTP. `index.html` preloads every module: add new ones to that list.
+The built scripts are ES modules, so the page has to be served over HTTP. The sources in `src/` also run unbuilt in Node (the tests and `build.mjs` import them), so keep them free of anything only a browser has at the top level.
 
 ## Running and checking
 
-- **Run:** `npm run dev` (Wrangler, same headers and CSP as production), or without Node `python3 -m http.server 8000 -d public` (no headers, so it won't catch CSP mistakes).
+- **Run:** `npm run dev` (builds, then Wrangler, same headers and CSP as production), or `python3 -m http.server 8000 -d public` after `npm run build` (no headers, so it won't catch CSP mistakes).
 - **URL hash:** `#city-seed21-neon` pins a world (`island`, `desert`, `alien`, `city`), a seed and a style; any part can be left out. The page never writes to the address bar.
 - **Visual checks:** headless screenshots with Playwright. Chromium needs `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`. Rendering is in software there, so it says nothing about real frame rates, and two or three pages at once is the limit.
-- `window.__world` is a small hook for those checks: `calm()` (true once everything has settled), `pick(x, y)` (what's under a point), `set({ yaw, pitch, zoom })`, `w()` (the current world).
+- `window.__world` is a small hook for those checks: `calm()` (true once everything has settled), `pick(x, y)` (what's under a point), `set({ yaw, pitch, zoom })`, `w()` (the current world), `bench(n)` (milliseconds per frame, drawing n back to back).
 - **Check every time:** all 16 styles; a wide screen, an upright phone (390×780), a landscape phone (844×340) and a tablet; zoomed right out (0.6) and turned round; and that all four links, the head and shuffle can be picked.
 - **Always look at the render after a visual change.**
 
@@ -132,14 +138,21 @@ The page opens on the island in the current season. Shuffle picks any world, sty
 
 ## Speed
 
-Measured on a desktop Radeon with headless Chromium, before and after this work: the first frame came 98–111 ms after the page started, against 221–325 ms; a shuffle blocks the page for 3–6 ms, against 40–131 ms; a frame costs the graphics card 0.55–1.2 ms, against 0.7–1.9 ms. What makes it fast, and should stay that way:
+**Measure with `npm run perf`** (`perf/run.mjs`; its header lists the options). It loads the site again and again in Chromium and reports, per world, the median first frame, when the world was in, the longest stall between frames while loading and during a shuffle, the cost of a frame, and how much is downloaded. `--against <git ref or folder>` runs an older version alongside, load for load, so a change can be judged against what it replaces. Use a real graphics card (`--gpu hw`, or `--gpu wsl` on Windows' Linux subsystem; `soft` says nothing about speed) and run nothing else meanwhile. Shader compiling is cached by the browser, so most runs measure a returning visitor's; the first run of each world, a new one's.
 
-- **Startup order** (`main.js`): the canvas is given its size before its graphics context exists (resizing it later waits for everything queued), the shaders are sent off at once (`gl.flush()` in `gl.js`) and compiled while the page builds the head and the first world, and only then does it wait for them (`R.ready()`, with `KHR_parallel_shader_compile`). Shader compiling is now the longest step.
-- **Meshing in WebAssembly:** every model is meshed only once, and the JavaScript version only gets fast after it has been running a while; the WebAssembly one is about four times faster cold.
-- **Shuffles** build the next world in a helper thread (`worker.js`), started half a second after the first frame, while the old world sinks away. If the thread can't start or fails, the world is built on the page instead.
-- **Water** is drawn instanced: one cell shape, and a few numbers per cell.
-- **Shadows** only come from the land, and the shadow map is only redrawn when the land moves (12 steps while it rises in).
-- **Measuring:** a fair load test needs a real graphics card (headless Chromium with `--use-angle=gl`, not swiftshader) and a test server that doesn't stall on keep-alive: Python's `http.server` holds every response 40 ms unless `disable_nagle_algorithm` is set. WebGPU wasn't tried: it isn't available on the machine this was measured on, and the frame is already cheap.
+Measured on a desktop Radeon (`--gpu wsl`, an upright phone's screen), against the commit before any of this work (`511f67c`): first frame 88–97 ms (was 280–408), longest stall while loading ~40 ms (was 250–380), during a shuffle one frame (was 67–100 ms), a frame ~1 ms of graphics card time, 58 KB downloaded (was 63).
+
+What makes it fast, and should stay that way:
+
+- **The first frame waits for little.** The land starts far below and rises in, and the portrait, icons and signs grow in later, so the first frame only needs the sky, the final pass and the shader the sun and head use, plus the fixed models. `main.js` waits for just those (`PROGS`), draws, and only then builds the world and compiles the rest (`WORLD_PROGS`). If the world isn't ready when the intro reaches `HOLD`, still with nothing of it in view, the intro waits there. Until then a stand-in world (`stub()`) carries the sky and the light, and the view is framed from `TALL`, the most each world's landmarks ever need, so it doesn't move when the world arrives.
+- **Shaders:** compiling them is the longest wait. Programs are only made when asked for (`want()`, `ready()` and `done()` in `gl.js`) and sent off at once (`gl.flush()`). The city has its own versions of the world and sky shaders (`TOWN`) with its moving lights and far towers, so the other worlds compile less; bloom is a program of its own, skipped when there's no glow (the island's afternoon). Shadows take one sample of the shadow map, whose own filtering softens the edge.
+- **The graphics context** is made with no depth buffer for the canvas (everything is drawn off it first), the canvas sized first (resizing it later waits for everything queued), and the default power preference, so a laptop needn't wake a second graphics chip.
+- **The head is baked** by the build: generating it twice (eyes open and blinking) took ~17 ms. The other fixed models are cheap and still made from code.
+- **Meshing in WebAssembly:** every model is meshed once, and the JavaScript version only gets fast after it has been running a while; the WebAssembly one is about three times faster cold.
+- **Shuffles** build the next world in a helper thread (`worker.js`), started half a second after the world is in. If it can't start or fails, the world is built on the page instead.
+- **Water** is drawn instanced: one cell shape, and a few numbers per cell. **Shadows** only come from the land, and the map is only redrawn when the land moves.
+- **Tried and left out:** a lookup texture for the final pass's palette snap (removing the search entirely changed neither frame cost nor first frame measurably); WebGPU (not available where this was measured, and a frame already costs ~1 ms).
+- **Test servers:** Python's `http.server` holds every keep-alive response 40 ms (Nagle), which hides real differences; `perf/serve.mjs` doesn't.
 
 ## Owner's design decisions
 

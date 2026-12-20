@@ -1,277 +1,149 @@
-import { Model, rng, hash, lerp, mix, clamp, smooth, hex } from './vox.js';
-import { choose, makeWorld, makeFixed } from './make.js';
-import { Renderer, M4 } from './gl.js';
-import { WORLDS, speckPaths, ruinPal, SEA_PAL, alienPal } from './worlds.js';
-import { CITY, cityPal } from './city.js';
-import { RUINS } from './ruins.js';
-import { SHUF, NAME_W, NAME, ICON_D } from './head.js';
-
-const $ = (s) => document.querySelector(s), cv = $('#world');
-// Browser toolbars. Everything is laid out in the visible area with the toolbars showing (vw by vh, 100svh), and the canvas carries on
-// past it, under the toolbars: the same view, only more of it. So hiding a toolbar uncovers more of the world and resizes nothing.
-// Safari 26 on iPhone draws page pixels behind its bars only when the page is scrolled, and never draws fixed elements there. So in that
-// browser (html.bleed) the page is a little taller than the screen and parked at a scroll offset (TB) that the visitor can't change, with the
-// canvas in its flow, from TB px above the visible top to BB px below the bottom with the toolbar hidden (100lvh)
-const BLEED = CSS.supports('-webkit-touch-callout: none') && CSS.supports('font: -apple-system-body') && !navigator.standalone, TB = 80, BB = 160;
-const probe = (h) => { const d = document.createElement('div'); d.style.cssText = `position:fixed;top:0;left:0;width:0;height:${h};visibility:hidden;pointer-events:none`; document.body.append(d); return d; }, svh = probe('100svh'), lvh = probe('100lvh');
-if (BLEED) { document.documentElement.classList.add('bleed'); document.documentElement.style.setProperty('--off', TB + 'px'); }
-// the canvas's size in art pixels: px, the visible width and rows (w, h), and view, the rows drawn over and under them (see onCanvas)
-const sizes = () => {
-  const full = Math.max(innerHeight, lvh.offsetHeight), seen = Math.min(innerHeight, svh.offsetHeight || innerHeight), dpr = Math.max(1, devicePixelRatio || 1);
-  const p = Math.max(1, Math.round(Math.min(innerWidth / 190, seen / 280) * dpr - .15) / dpr), w = Math.ceil(innerWidth / p), h = Math.ceil(seen / p);
-  return { full, seen, px: p, w, h, view: { above: BLEED ? Math.ceil(TB / p) : 0, rows: h, below: Math.ceil((full - seen + (BLEED ? BB : 0)) / p) } };
-};
-// the canvas gets its size before its graphics context exists: resizing it later waits for everything the graphics process has queued
-{ const z = sizes(); cv.width = z.w; cv.height = z.view.above + z.h + z.view.below; }
-const R = Renderer(cv), TAU = Math.PI * 2, Q = Math.SQRT1_2;
-const L3 = (c) => c.map((v) => (v / 255) ** 2.2), hx = (h) => hex(h).map((v) => v / 255);
-
-/* ---------- what to show: #world, optionally -seed21 and a style: -winter, -greece, -frost, -dusk (choose() in make.js) ---------- */
-const first = { hash: location.hash, seed: 1 + Math.floor(Math.random() * 99999), rnd: [0, 0, 0, 0].map(Math.random) };
-const { st, LOOK } = choose(first.hash, first.seed, first.rnd), look = () => LOOK[st.world];
-// a helper thread builds each next world (js/worker.js); it's started once the first world is on screen, and if it can't be, or
-// fails, the world is built here instead
-let helper = null, asked = 0; const waiting = new Map();
-const startHelper = () => { try { helper = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); } catch { return; }
-  helper.onmessage = ({ data }) => { const p = waiting.get(data.id); waiting.delete(data.id); if (data.error) p?.no(Error(data.error)); else p?.ok(data.out); };
-  helper.onerror = (e) => { e.preventDefault(); helper = null; for (const p of waiting.values()) p.no(Error('helper failed')); waiting.clear(); }; };
-const ask = (job) => new Promise((ok, no) => { if (!helper) return no(Error('no helper')); const id = ++asked; waiting.set(id, { ok, no }); helper.postMessage({ id, job }); }).catch(() => makeWorld(job).out);
-
-// every world keeps the hour that suits it. LIGHT: how its light falls, as [right, up, toward the visitor] in the opening view
-const HOUR = { island: 15, desert: 7.4, alien: 11, city: 11 }, LIGHT = { island: [.5, .95, .5], desert: [-.75, .62, .5], alien: [-.45, .9, .5], city: [-.35, .9, .5] };
-
-/* ---------- sky: colours by the hour, with a twist per world ---------- */
-const K = [[0, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [3.75, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [4.75, [16, 18, 52], [40, 38, 90], [92, 62, 112], .05, .15], [5.75, [28, 32, 82], [78, 64, 122], [196, 110, 120], .2, .45], [6.75, [60, 96, 170], [190, 140, 160], [250, 180, 120], .55, .6], [7.75, [66, 124, 206], [160, 170, 200], [245, 205, 160], .85, .35], [9, [70, 140, 220], [120, 180, 235], [190, 225, 240], 1, .08], [12, [52, 128, 222], [104, 172, 236], [180, 220, 244], 1, 0], [16, [60, 126, 210], [120, 170, 225], [220, 210, 190], 1, .12], [17.5, [62, 104, 184], [170, 150, 170], [245, 190, 130], .85, .5], [18.75, [64, 80, 150], [200, 120, 120], [250, 170, 90], .65, .8], [19.75, [40, 40, 96], [120, 70, 120], [230, 110, 80], .35, .7], [20.75, [22, 24, 64], [56, 46, 104], [120, 70, 110], .14, .35], [22.25, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0], [24, [10, 12, 38], [20, 24, 64], [40, 40, 90], 0, 0]];
-const sky = (t, world, look) => {
-  if (world === 'alien') return { A: [9, 6, 24], B: [26, 14, 52], C: [62, 24, 84], L: .22, W: 0 };   // deep space: no day or night here
-  if (world === 'city') { const s = CITY[look].sky; return { A: s.slice(0, 3), B: s.slice(3, 6), C: s.slice(6), L: .42, W: 0 }; }
-  let i = 0; while (i < K.length - 2 && K[i + 1][0] <= t) i++; const a = K[i], b = K[i + 1], f = (t - a[0]) / (b[0] - a[0]);
-  let [A, B, C] = [1, 2, 3].map((k) => mix(a[k], b[k], f)); const L = lerp(a[4], b[4], f), W = lerp(a[5], b[5], f);
-  const tw = (d, n, k) => { const c = [0, 1, 2].map((j) => mix(n[j], d[j], L)); A = mix(A, c[0], k); B = mix(B, c[1], k); C = mix(C, c[2], k); };
-  if (world === 'desert') tw(RUINS[look].sky, [[14, 13, 30], [36, 30, 40], [78, 60, 52]], .55);
-  return { A, B, C, L, W };
-};
-
-/* ---------- fixed models ---------- */
-const neon = (l) => { const P = CITY[l]; return P ? new Float32Array([P.a, P.b, P.c, P.t[2]].flatMap((h) => hex(h).map((v) => v / 255))) : new Float32Array(12); };
-// the head, icons and the first world are built while the browser compiles the shaders (they're only started above), then wait for them
-const F = makeFixed().out, O1 = makeWorld({ first }).out; await R.ready();
-const up = (g) => R.upload(g);
-const head = up(F.head), headB = up(F.headB), name = up(F.name), sun = up(F.sun), sunRed = up(F.sunRed), giant = up(F.giant);
-const LINKS = [['github', 'GitHub'], ['linkedin', 'LinkedIn'], ['scroll', 'Résumé'], ['mail', 'Email']].map(([k, label], i) => ({ k, label, i, mesh: up(F.icons[k]), w: F.icons[k].nx, h: F.icons[k].ny, el: $(`[data-link="${k}"]`), hov: 0, tip: 0, a: 0, spin: 0 }));
-// the shuffle button lives beside the name; HITS is everything that can be pressed
-const MIX = { k: 'shuffle', mesh: up(F.icons.shuffle), el: $('[data-link="shuffle"]'), hov: 0, tip: 0, a: 0, spin: 0 }, HITS = [...LINKS, MIX];
-
-/* ---------- the current world ---------- */
-let builds = 0, dirty = true, W = null, intro = 0, leaving = false, clouds = [], mover = null;
-// o: a world as makeWorld() gives it
-const build = (o) => {
-  if (W) { W.mesh.free(); W.water.free(); clouds.forEach((c) => c.mesh.free()); mover?.free(); }
-  const D = WORLDS[o.world];
-  W = { marks: o.marks, P: o.P, mover: o.mover, path: o.path, seed: o.seed, id: ++builds, D, world: o.world, look: o.look, mesh: up(o.mesh), water: R.uploadWater(o.water), vox: Object.assign(Object.create(Model.prototype), o.vox), pal: R.palOf({ desert: ruinPal, island: () => SEA_PAL, alien: alienPal, city: cityPal }[o.world](o.look)) };
-  W.specks = o.specks && { uKind: o.specks.uKind, n: o.specks.n, uSz: o.specks.uSz }; if (o.specks) R.uploadSpecks(o.specks.paths);
-  const r = rng(o.seed + 77);
-  // what hangs in the air: clouds over the island, asteroids about the alien world, airships about the city. One off to each side, and a third, behind, for phones, where the sides are out of frame
-  const hang = (mesh, a, rad, y, s, spin) => ({ mesh, a: a + (r() - .5) * .25, rad, y: y + r() * 2, s, spin, p: r() * TAU });
-  clouds = D.nCloud ? [[1.25, 48, 32], [-1.35, 52, 28], [-.35, 44, 21]].map((v, i) => hang(up(o.hang[i]), ...v, .9, 0)) : o.world === 'alien' ? [[1.2, 47, 1, .09], [-1.25, 50, 33, -.06], [.25, 46, 25, .08]].map(([a, d, y, sp], i) => hang(up(o.hang[i]), a, d, y, 1, sp)) : o.world === 'city' ? [[1.2, 50, 26, .62], [-1.3, 54, 12, .8], [.3, 48, 25, .42]].map(([a, d, y, s], i) => hang(up(o.hang[i]), a, d, y, s, 0)) : [];
-  mover = o.moverMesh ? up(o.moverMesh) : null;
-};
-// the next world is built by a helper while the one on screen sinks away; next holds it once it's ready
-let next = null, ticket = 0;
-const go = (o) => { Object.assign(st, o); leaving = true; next = null; const t = ++ticket, job = { world: st.world, seed: st.seed, look: look() }; ask(job).then((w) => { if (t === ticket) next = w; }); };
-
-/* ---------- camera ---------- */
-const FOV = .42, YAW0 = Math.PI / 4 - .2, FACE = YAW0 + .16, cam = { yaw: YAW0 - .9, pitch: .12, vy: 0, vp: 0, zoom: 1, dist: 200, ty: 24, idle: 0, to: { t: 0, yaw: YAW0 - .9, pitch: .12, end: YAW0 } };
-let vw = 1, vh = 1, narrow = false, G = { y: 52 }, SKY = null, glide = null;
-const eyeAt = (yaw, pitch, d, ty) => [Math.sin(yaw) * Math.cos(pitch) * d, ty + Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d];
-const vpAt = (eye, ty) => { const p = M4.persp(FOV, vw / vh, 8, 900); return M4.mul(p, M4.look(eye, [0, ty, 0])); };
-let px = 3, real = 0; const ZOOM0 = .6;   // the furthest out it zooms
-let view = { above: 0, rows: 1, below: 0 }, fitted = '';   // in art pixels: the visible rows, and how many more are drawn over and under them
-// the same picture on the taller canvas
-const onCanvas = (m) => { const { above, rows, below } = view, H = above + rows + below, o = m.slice(); for (let i = 0; i < 4; i++) o[i * 4 + 1] = m[i * 4 + 1] * rows / H + m[i * 4 + 3] * (below - above) / H; return o; };
-const fit = (ease) => {
-  const z = sizes(), { full, seen } = z, now = [innerWidth, seen, full, devicePixelRatio].join(); if (!ease && now === fitted) return; fitted = now;
-  vw = innerWidth; vh = seen; narrow = vw / vh < .8; const D = W.D, was = SKY && { ...SKY, dist: cam.dist, ty: cam.ty };
-  // the portrait, name and icons are counted in art pixels, so the art pixel sets how big they are: it follows whichever of width and height is scarcer,
-  // which keeps everything in proportion to the land. It's a whole number of the screen's own pixels; the canvas is drawn small and scaled up with hard edges
-  const dpr = Math.max(1, devicePixelRatio || 1), wide = smooth(.7, 1.3, vw / vh), fs = lerp(.78, .88, wide);   // wide: 0 upright to 1 on its side; fs: the portrait against the lettering
-  px = z.px; const { w, h } = z; view = z.view; const all = view.above + h + view.below; R.size(w, all); cv.style.width = w * px + 'px'; cv.style.height = all * px + 'px'; cv.style.top = -view.above * px + 'px';
-  const bar = 48 / vh, r = lerp(27, 36, wide), lo = -1 + bar * (D.low < -10 ? .55 : 1); const tall = Math.max(21, ...W.marks.map((p) => p.y + p.h + 8)) + 10; let d = 120, ty = 14;   // tall: the highest icon's top, which has to clear the portrait
-  // the portrait keeps its size on screen, so the land fits beneath it and it hangs just under the top edge
-  const face = 34 * fs * 2 * px, gap = lerp(vh * .07, px * 8, wide), top1 = 1 - 2 * (gap + face + lerp(vh * .08, 4, wide)) / vh;
-  for (let k = 0; k < 80; k++) {
-    const vp = vpAt(eyeAt(YAW0, D.pitch, d, ty), ty), P = [[-r, 0], [r, 0]].map(([u, v]) => M4.pt(vp, [(v + u) * Q, 0, (v - u) * Q])), f = D.sea ? 22 : 24, bot = M4.pt(vp, [f, D.low, f]), top = M4.pt(vp, [0, tall, 0]);
-    ty += ((bot[1] + top[1]) / 2 - (lo + top1) / 2) * 9; const over = Math.max((top[1] - bot[1]) / (top1 - lo), Math.max(...P.map((p) => Math.abs(p[0]))) / .98); d *= lerp(1, over, .5);
-  }
-  const vp = vpAt(eyeAt(YAW0, D.pitch, d, ty), ty), aim = 1 - 2 * (gap + face / 2) / vh; let a = 10, b = 90; for (let k = 0; k < 30; k++) { const y = (a + b) / 2; if (M4.pt(vp, [0, y, 0])[1] < aim) a = y; else b = y; } G = { y: a, aim };
-  // where the portrait, name and icons hang, sized so that one of their voxels is one art pixel in the opening view
-  const cell = (p) => 2 * M4.pt(vp, p)[3] * Math.tan(FOV / 2) / vh * px, ns = cell([0, a, 0]), hc = 2 * ns * fs, span = 24 * hc + (NAME_W + 7) * 2 * ns, at = (u, y) => [Math.cos(FACE) * u, y, -Math.sin(FACE) * u];
-  SKY = { ns, hc, hp: at(-span / 2 + 12 * hc, a - 1.5 * hc), np: at(span / 2 - NAME_W * ns, a), ic: W.marks.map((p) => cell([p.x + .5, p.y + p.h + 4, p.z + .5])) };
-  // the sun or planet goes where the opening view has open sky: [across, up] on screen, and its radius in art pixels
-  const ndc = (q) => M4.pt(vp, q)[1], crest = ndc([0, tall, 0]), chin = aim - face / vh, side = Math.min(.8, Math.max(.6, (66 + 24) * px / (vw / 2))), spot = {
-    island: narrow ? [.74, aim - 64 * px / vh, 13] : [side, .83, 15], desert: narrow || vw / vh < 1.15 ? [.08, lerp(crest, chin, .08), 15] : [-.41, ndc([0, 8, 0]), 19], alien: narrow ? [.42, lerp(crest, chin, .55), 26] : [-.66, .2, 34] }[W.world];
-  if (spot) { const z = d + 330, k = Math.tan(FOV / 2); SKY.orb = { x: Math.atan(spot[0] * k * vw / vh), y: Math.atan(spot[1] * k), z, r: spot[2], s: 2 * k * z / vh * px * spot[2] / (W.world === 'alien' ? 14.5 : 5.2) }; }
-  // a new world is framed a little differently: the camera and the portrait ease over together, so the portrait stays put on screen
-  glide = ease === true && was ? { t: real, was, now: { ...SKY, dist: d, ty } } : null; if (!glide) { cam.dist = d; cam.ty = ty; } else Object.assign(SKY, { hp: was.hp, np: was.np, hc: was.hc, ns: was.ns });
-  // rain and snow fill everything that can be seen with the view zoomed all the way out, so there's more of it, not thicker, on a bigger view
-  const sp = D.specks?.(W.look); if (sp?.[0] === 6 || sp?.[0] === 1) { const snow = sp[0] === 1;
-    const far = d / ZOOM0, hh = far * Math.tan(FOV / 2) * 1.15, R0 = far * Math.sin(Math.atan(Math.tan(FOV / 2) * vw / vh)) * 1.2 + hh * .42, span = { R: Math.max(90, R0), top: ty + hh * (1 + 2 * view.above / h) + 12, low: ty - hh * (1 + 2 * view.below / h) - 12 };
-    if (!W.span || ['R', 'top', 'low'].some((k) => Math.abs(W.span[k] - span[k]) > 6)) { W.span = span; const n = Math.min(2400, Math.round(snow ? sp[1] / 8000 * span.R * 2 * span.top : sp[1] / 39000 * span.R * 2 * (span.top - span.low))); W.specks = { uKind: sp[0], n, uSz: sp[2] }; R.uploadSpecks(speckPaths(sp[0], n, sp[3], W.vox, W.seed, D.sea, 74, span)); }
-  }
-  dirty = true;
-};
-
-/* ---------- pointer: drag to turn, wheel or pinch to zoom; a drag that starts on a link isn't a click ---------- */
-const stage = $('.stage'), ptr = new Map(); let moved = 0, pinch = 0, mouse = null, over = null;   // mouse: where a hovering mouse is; null on touch and while turning
-let finger = false;   // whether the last press was a touch
-stage.addEventListener('pointerdown', (e) => { if (e.button) return; finger = e.pointerType !== 'mouse'; ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; cam.vy = cam.vp = 0; cam.to = null; });
-addEventListener('pointermove', (e) => {
-  mouse = e.pointerType === 'mouse' && !ptr.size ? [e.clientX, e.clientY] : null; const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; moved += Math.abs(dx) + Math.abs(dy); cam.idle = 0;
-  if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) cam.zoom = clamp(cam.zoom * d / pinch, ZOOM0, 3); pinch = d; return; }
-  cam.yaw -= dx * .0055; cam.pitch = clamp(cam.pitch + dy * .004, ...W.D.pit); cam.vy = clamp(-dx * .004, -.035, .035); cam.vp = clamp(dy * .003, -.02, .02); document.body.classList.add('drag');
-});
-const lift = (e) => { ptr.delete(e.pointerId); pinch = 0; if (!ptr.size) document.body.classList.remove('drag'); }; addEventListener('pointerup', lift); addEventListener('pointercancel', lift); document.documentElement.addEventListener('pointerleave', () => { mouse = null; });
-stage.addEventListener('wheel', (e) => { e.preventDefault(); cam.zoom = clamp(cam.zoom * Math.exp(-e.deltaY * .0012), ZOOM0, 3); cam.idle = 0; }, { passive: false });
-// what's really under the pointer: a link only counts where its icon or landmark can be seen, not through whatever stands in front
-const pick = (x, y) => {
-  if (!cast || intro < .8 || leaving) return null; const { eye, f, r, u, boxes, icons } = cast, k = Math.tan(FOV / 2), nx = (x / vw * 2 - 1) * k * vw / vh, ny = (1 - y / vh * 2) * k, d = [0, 1, 2].map((i) => f[i] + r[i] * nx + u[i] * ny); let best = 1e9, hit = null;
-  for (const b of boxes) { let t0 = 0, t1 = best; for (let i = 0; i < 3; i++) { const A = (b.lo[i] - eye[i]) / d[i], B = (b.hi[i] - eye[i]) / d[i]; t0 = Math.max(t0, Math.min(A, B)); t1 = Math.min(t1, Math.max(A, B)); } if (t0 < t1) { best = t0; hit = b.hit; } }
-  for (const b of icons) if (Math.abs(x - b.x) < b.w && Math.abs(y - b.y) < b.h && b.d < best) { best = b.d; hit = b.hit; }
-  // then walk the ray through the voxels
-  const m = W.vox, lo = [m.ox, m.oy, m.oz], n = [m.nx, m.ny, m.nz]; let t0 = 0, t1 = best; for (let i = 0; i < 3; i++) { const A = (lo[i] - eye[i]) / d[i], B = (lo[i] + n[i] - eye[i]) / d[i]; t0 = Math.max(t0, Math.min(A, B)); t1 = Math.min(t1, Math.max(A, B)); } if (t0 >= t1) return hit;
-  const c = [0, 1, 2].map((i) => clamp(Math.floor(eye[i] + d[i] * (t0 + 1e-4)), lo[i], lo[i] + n[i] - 1)), st = d.map(Math.sign), nt = [0, 1, 2].map((i) => (c[i] + (st[i] > 0 ? 1 : 0) - eye[i]) / d[i]);
-  for (let t = t0; t < t1;) { const i = m.at(...c); if (i < 0) break; if (m.c[i]) return m.id[i] ? LINKS[m.id[i] - 1] : null; const j = nt[0] < nt[1] ? (nt[0] < nt[2] ? 0 : 2) : nt[1] < nt[2] ? 1 : 2; t = nt[j]; c[j] += st[j]; nt[j] += 1 / Math.abs(d[j]); }
-  return hit;
-};
-let cast = null; const touchPick = (x, y, R) => { const p = pick(x, y); if (p && p !== 'name') return p; for (let i = 0; i < 8; i++) { const q = pick(x + Math.cos(i * .785) * R, y + Math.sin(i * .785) * R); if (q?.el) return q; } return null; };   // a little slack for fingers
-// a lifted icon can slip behind a leaf: once pointed at, it stays so while the pointer is on it
-const held = (x, y) => over?.el && cast && intro >= .8 && !leaving && cast.icons.some((c) => c.hit === over && Math.abs(x - c.x) < c.w && Math.abs(y - c.y) < c.h) ? over : null;
-const hover = () => { const o = mouse && !ptr.size ? pick(...mouse) || held(...mouse) : null; if (o === over) return; over = o; for (const l of HITS) { l.el.style.pointerEvents = l === o ? 'auto' : 'none'; l.point = l === o; mark(l); } stage.style.cursor = o && o !== 'name' ? 'pointer' : ''; };
-// there's no hovering with a finger, so the first tap on an icon shows its label and spins it, and the second goes through. A tap elsewhere puts the label away
-const tapped = (o) => { const go = !o || o.arm || o === MIX; for (const l of HITS) { const arm = l === o && !go; if (!!l.arm !== arm) { l.arm = arm; mark(l); } } if (!go && o.spin <= 0) o.spin = 1; dirty = true; return go; };
-stage.addEventListener('click', (e) => {
-  if (moved > 6) { e.preventDefault(); e.stopPropagation(); return; } if (!e.detail) return;   // keyboard, or passed on from below
-  const l = e.target.closest('.hit'), o = !finger ? pick(e.clientX, e.clientY) || held(e.clientX, e.clientY) : touchPick(e.clientX, e.clientY, 12); if (!finger && o?.el && o.el === l) return;
-  e.preventDefault(); e.stopPropagation(); if (finger && !tapped(o?.el ? o : null)) return; if (o === 'head') { if (spin <= 0) spin = 1; } else o?.el?.click();
-}, true);
-stage.addEventListener('dblclick', () => { cam.zoom = 1; });
-addEventListener('keydown', (e) => { const k = { ArrowLeft: [-.05, 0], ArrowRight: [.05, 0], ArrowUp: [0, .03], ArrowDown: [0, -.03] }[e.key]; if (k) { cam.to = null; cam.vy = k[0]; cam.vp = k[1]; cam.idle = 0; e.preventDefault(); } });
-const mark = (l) => { l.over = l.point || l.foc || l.arm; };
-for (const l of HITS) { l.el.style.pointerEvents = 'none'; l.el.addEventListener('click', () => { if (l.spin <= 0) l.spin = 1; }); l.el.addEventListener('focus', () => { l.foc = l.el.matches(':focus-visible'); mark(l); }); l.el.addEventListener('blur', () => { l.foc = false; mark(l); }); }
-// the address is never written out: it's put together from the name when asked for
-// hover labels: little signs in the world, over each icon. The middle of one is high enough to clear the icon at its biggest
-const SIGN_S = 1.1, signY = (l, s) => W.marks[l.i].y + W.marks[l.i].h + 5.2 + (l.h / 2 * 1.25 + 5 + l.label.h / 2 * SIGN_S) * s;
-const signOf = (t) => { const g = F.signs[t]; return { mesh: up(g), w: g.nx, h: g.ny, text: t }; };
-for (const l of LINKS) l.label = signOf(l.label);
-// the answer hangs over the icon as a sign of its own, facing whichever way the icon does
-const MAIL = LINKS[3], SIGN = Object.fromEntries([['ok', 'Copied!'], ['no', 'Failed']].map(([k, t]) => [k, signOf(t)])); MAIL.tag = 0;
-const say = (k) => { MAIL.said = k; if (k) { MAIL.sign = SIGN[k]; MAIL.left = 2.6; MAIL.hush = 4; MAIL.tip = 0; } $('#status').textContent = k ? SIGN[k].text : ''; dirty = true; };
-MAIL.el.addEventListener('click', async () => {
-  const a = $('h1').textContent.toLowerCase().replace(/[^a-z]/g, '') + '@' + 'gmail' + '.com'; let ok = true;
-  try { await navigator.clipboard.writeText(a); } catch { const t = Object.assign(document.createElement('textarea'), { value: a, readOnly: true }), f = document.activeElement; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select(); try { ok = document.execCommand('copy'); } catch { ok = false; } t.remove(); f?.focus?.({ preventScroll: true }); }
-  say(ok ? 'ok' : 'no');
-});
-const PLACE = { island: 'Island', desert: 'Ruins', alien: 'Alien world', city: 'City' };   // said aloud to screen readers
-// anywhere, in any style, as long as it isn't what's already on screen
-MIX.el.addEventListener('click', () => {
-  const any = (l) => l[Math.floor(Math.random() * l.length)]; let w, k; do { w = any(Object.keys(WORLDS)); k = any(WORLDS[w].looks)[0]; } while (w === st.world && k === look());
-  LOOK[w] = k; go({ world: w, seed: 1 + Math.floor(Math.random() * 99999) }); $('#status').textContent = `${PLACE[w]}, ${WORLDS[w].looks.find(([q]) => q === k)[1]}`;
-});
-let spin = 0;
-
-addEventListener('hashchange', () => { const k = location.hash.slice(1); if (WORLDS[k] && k !== st.world) go({ world: k }); });
-addEventListener('resize', () => fit());
-
-/* ---------- every frame ---------- */
-let last = 0, T = 0, drawn = -1, popped = 0, skyNow = null, S0 = null, swap = 0;   // popped: the portrait arrives once and then stays; S0: the sky being left behind
-// a button under the pointer grows and slowly turns, then settles facing the way it did; pressed, it whirls round once like the portrait
-const stir = (l, dt) => { l.hov = lerp(l.hov, l.over ? 1 : 0, 1 - Math.exp(-dt * 10)); l.tip = lerp(l.tip, l.over && !l.hush ? 1 : 0, 1 - Math.exp(-dt * 14)); l.spin = Math.max(0, l.spin - dt); if (l.over && !l.said && !l.arm) l.a += dt * 1.3; else { const z = Math.round(l.a / TAU) * TAU; l.a = Math.abs(l.a - z) < .01 ? 0 : lerp(l.a, z, 1 - Math.exp(-dt * 5)); } };
-let tinted = ''; const tint = (c) => { const s = `rgb(${c.map(Math.round)})`; if (s !== tinted) { tinted = s; document.documentElement.style.backgroundColor = s; $('meta[name=theme-color]').content = s; } };   // the browser's own bars match the sky
-const SLOW = .315;   // how much of the turn the far sky follows
-const frame = (ms) => {
-  requestAnimationFrame(frame); const dt = Math.min(.05, (ms - last) / 1000 || .016); last = ms; real += dt; T = Math.floor(real * 10) / 10; if (document.hidden) return;
-  if (leaving) { intro = Math.max(0, intro - dt * 1.9); if (intro === 0 && next) { leaving = false; const old = W.D.pitch, w0 = W.world; S0 = skyNow; build(next); next = null; swap = w0 !== W.world ? 1 : 0; if (!ptr.size) cam.to = { t: real, yaw: cam.yaw, pitch: cam.pitch, end: cam.yaw, up: clamp(cam.pitch + W.D.pitch - old, ...W.D.pit), len: 1 }; fit(true); } } else intro = Math.min(1, intro + dt * .62);
-  // everything on screen belongs to the world being shown (W) until it has gone; only then does the sky turn into the next one's
-  let S = sky(HOUR[W.world], W.world, W.look); const turn = S0 ? smooth(0, .45, intro) : 1; if (S0) { const n = S; S = { A: mix(S0.A, n.A, turn), B: mix(S0.B, n.B, turn), C: mix(S0.C, n.C, turn), L: lerp(S0.L, n.L, turn), W: lerp(S0.W, n.W, turn) }; if (turn === 1 && !leaving) S0 = null; } skyNow = S; tint(S.A); const night = 1 - S.L;
-  if (glide) { const e = smooth(0, 1, real - glide.t), { was: a, now: b } = glide; for (const k of ['dist', 'ty']) cam[k] = lerp(a[k], b[k], e); for (const k of ['hc', 'ns']) SKY[k] = lerp(a[k], b[k], e); for (const k of ['hp', 'np']) SKY[k] = mix(a[k], b[k], e); if (e === 1) glide = null; }
-  if (!ptr.size) { cam.idle += dt; cam.yaw += cam.vy * dt * 60; cam.pitch = clamp(cam.pitch + cam.vp * dt * 60, ...W.D.pit); const f = Math.exp(-dt * 4.5); cam.vy *= f; cam.vp *= f; if (cam.to) { const e = smooth(0, cam.to.len || 2.2, real - cam.to.t); cam.yaw = lerp(cam.to.yaw, cam.to.end, e); cam.pitch = lerp(cam.to.pitch, cam.to.up ?? W.D.pitch, e); if (e === 1) cam.to = null; } }
-  hover();
-  const still = intro === 1 && !leaving && !ptr.size && !cam.to && !glide && Math.abs(cam.vy) + Math.abs(cam.vp) < 1e-4 && spin <= 0 && MAIL.tag < .01 && !MAIL.hush && HITS.every((l) => !l.over && !l.said && l.hov < .01 && l.tip < .01 && !l.a && l.spin <= 0);
-  if (still && !dirty && T === drawn) return; drawn = T; dirty = false;
-  const dist = cam.dist / cam.zoom, ty = lerp(cam.ty, 12, clamp((cam.zoom - 1) / 2, 0, 1) * .5), eye = eyeAt(cam.yaw, cam.pitch, dist, ty), VP = vpAt(eye, ty);
-  const [lr, lu, lf] = LIGHT[W.world], ll = Math.hypot(lr, lu, lf), sd = [(Math.cos(YAW0) * lr + Math.sin(YAW0) * lf) / ll, lu / ll, (Math.cos(YAW0) * lf - Math.sin(YAW0) * lr) / ll];
-  const base = L3(mix(S.B, S.A, .4)), hor = L3(S.C), sunC = mix([.28, .38, .62], mix([.92, .86, .74], [1.05, .62, .34], W.world === 'desert' ? Math.max(.12, S.W) : S.W), S.L);
-  const skyC = base.map((v, i) => v * .22 + lerp([.3, .33, .5][i], [.27, .27, .28][i], S.L)), gndC = hor.map((v, i) => v * .12 + lerp([.2, .22, .36][i], .3, S.L));
-  const c = [0, 8, 0], sEye = c.map((v, i) => v + sd[i] * 130), SM = M4.mul(M4.ortho(58, 10, 260), M4.look(sEye, c));
-  const g = { uVP: onCanvas(VP), uSM: SM, uT: T, uIn: intro, uNight: night, uSun: sd, uSunC: sunC, uSkyC: skyC, uGndC: gndC, uHaze: hor, uEye: eye, ...(W.P ? { uNeon: neon(W.look) } : {}) };
-  const objs = [{ mesh: W.mesh, m: M4.trs([0, 0, 0]), world: 1, fill: .55 * smooth(0, -.35, cam.pitch) }], ease = 1 - (1 - intro) ** 3;
-  let orb = null; if (SKY.orb) {
-    const { x, y, z } = SKY.orb, t = ((cam.yaw - YAW0 + Math.PI) % TAU + TAU) % TAU - Math.PI, off = SLOW * t + (1 - SLOW) * Math.PI * (t / Math.PI) ** 3, ax = x + off, ay = y + SLOW * (cam.pitch - W.D.pitch);
-    if (Math.abs(ax) < 1.2) { const V = M4.look(eye, [0, ty, 0]), X = Math.tan(ax) * z, Y = Math.tan(ay) * z; orb = { off, p: [0, 1, 2].map((i) => eye[i] - V[i * 4 + 2] * z + V[i * 4] * X + V[i * 4 + 1] * Y) }; }
-  }
-  // clouds or asteroids, hanging in the world itself and drifting slowly to and fro; placed to leave the name and the sun clear in the opening view
-  const grow = smooth(.4, 1, intro); if (grow > .02) for (const k of clouds) { if (k === clouds[2] && !narrow) continue; const q = YAW0 + Math.PI + k.a + Math.sin(T * .03 + k.p) * .22; objs.push({ mesh: k.mesh, m: M4.trs([Math.sin(q) * k.rad, k.y, Math.cos(q) * k.rad], q + T * k.spin * 2, k.s * grow, T * k.spin), fill: .3 }); }
-  if (mover && intro > .6) {
-    const s = smooth(.6, 1, intro);
-    if (W.mover === 'boat') { const q = T * .05 + st.seed, p = (q) => { const k = 29 / (Math.abs(Math.cos(q)) ** 6 + Math.abs(Math.sin(q)) ** 6) ** (1 / 6); return [Math.cos(q) * k, Math.sin(q) * k]; }, A = p(q), B = p(q + .04); objs.push({ mesh: mover, m: M4.trs([A[0], 1.4 + Math.round(Math.sin(T * 1.3) * 2) * .2, A[1]], -Math.atan2(B[1] - A[1], B[0] - A[0]), s * .9, 0, 0) }); }
-    else if (W.mover === 'felucca') { const u = (T * .022 + .35) % 1, k = u * 256, k0 = Math.min(255, k | 0), f = k - k0, x = lerp(W.path[k0 * 2], W.path[k0 * 2 + 2], f), z = lerp(W.path[k0 * 2 + 1], W.path[k0 * 2 + 3], f); objs.push({ mesh: mover, m: M4.trs([x, 1.4, z], -Math.PI / 4, s * .8 * smooth(.06, .16, u) * smooth(.94, .84, u)) }); }
-    else if (W.mover === 'cars') for (let i = 0; i < 4; i++) {   // four fly round the block in their own lanes, two each way
-      const way = i & 1 ? -1 : 1, q = way * T * (.1 + i * .015) + i * 1.7 + st.seed, at = (q) => { const k = [31, 33, 30, 34][i] / (Math.abs(Math.cos(q)) ** 5 + Math.abs(Math.sin(q)) ** 5) ** .2; return [Math.cos(q) * k, Math.sin(q) * k]; }, a = at(q), b = at(q + .04 * way); objs.push({ mesh: mover, m: M4.trs([a[0], [9, 14, 4, 18][i], a[1]], -Math.atan2(b[1] - a[1], b[0] - a[0]), s * .75) });
-    }
-    else { const q = T * .16 + 3, p = [Math.cos(q) * 25, 21 + Math.round(Math.sin(T * .7) * 2) / 2, Math.sin(q) * 25]; objs.push({ mesh: mover, m: M4.trs(p, T * .8, s * .8) }); }
-  }
-  // the sun, or the alien world's ringed planet: so far off that turning the world barely moves it, at the stars' own slow pace.
-  // It only falls behind once the visitor has turned well away, and is back in place after a full turn
-  if (orb) objs.push({ mesh: W.world === 'alien' ? giant : W.world === 'desert' ? sunRed : sun, m: M4.trs(orb.p, cam.yaw - orb.off + (W.world === 'alien' ? T * .03 - YAW0 : 0), SKY.orb.s * ease, 0), shadow: false, fill: .25, flat: W.world === 'alien' ? 0 : 1, line: W.world === 'alien', grad: W.world === 'desert' ? [orb.p[1], SKY.orb.s * ease * 5.2] : null });
-  // portrait, name and icons are fixed to the world like everything else in it: turning it turns them. A click on the portrait spins it once
-  spin = Math.max(0, spin - dt); popped = Math.max(popped, smooth(.35, .95, intro)); const pop = popped, whirl = (s) => s > 0 ? (1 - s ** 3) * TAU : 0;
-  const { hp, np, hc, ns } = SKY, side = Math.abs(Math.cos(cam.yaw - FACE));   // side: how square-on the lettering is
-  const blink = T % 4.3 > 4.15, hy = FACE + whirl(spin);
-  if (pop > .02) objs.push({ mesh: blink ? headB : head, m: M4.trs(hp, hy, hc * lerp(.2, 1, pop)), fill: .3 + .1 * night, flat: W.world === 'desert' ? .7 : .5, shadow: false, rim: night > .55, top: 1 }, { mesh: name, m: M4.trs(np, FACE, ns * lerp(.2, 1, pop)), block: 1, top: 1, flat: 1, line: false, shadow: false });
-  // the link icons over their landmarks
-  const icons = [], lm = new Float32Array(20), up3 = (p) => { const q = M4.pt(VP, p); return [(q[0] * .5 + .5) * vw, (.5 - q[1] * .5) * vh, q[3]]; }, ready = intro > .8 && !leaving;
-  for (const l of LINKS) {
-    const p = W.marks[l.i], s = smooth(.55 + l.i * .07, .78 + l.i * .07, intro); stir(l, dt); lm.set([p.x + .5, p.y, p.z + .5, l.hov], (l.i + 1) * 4);
-    const ip = [p.x + .5, p.y + p.h + 4 + l.hov * 1.2, p.z + .5], sc = SKY.ic[l.i] * s * (1 + l.hov * .25);
-    if (s > .01) objs.push({ mesh: l.mesh, m: M4.trs(ip, YAW0 + l.a + whirl(l.spin), sc), block: 1, icon: 1, top: 1, flat: 1, line: false, shadow: false });
-    if (s > .5) { const q = up3(ip); icons.push({ x: q[0], y: q[1], d: q[2], w: (l.w / 2 * (l.over || l.spin > 0 ? 1 : Math.abs(Math.cos(cam.yaw - YAW0 - l.a))) + ICON_D / 2) * sc * vh / 2 / Math.tan(FOV / 2) / q[2], h: l.h / 2 * sc * vh / 2 / Math.tan(FOV / 2) / q[2], hit: l }); { const c = icons[icons.length - 1]; c.w = Math.max(c.w, 16); c.h = Math.max(c.h, 18); }   // never too small to tap
-      if (l.over) { const c = icons[icons.length - 1], g = 4 * sc * vh / 2 / Math.tan(FOV / 2) / q[2]; c.w += g; c.h += g; c.d -= 3; }   // some slack once it's pointed at, as it lifts and turns
-      } const A = up3(ip), B = up3([p.x + .5, p.y, p.z + .5]), hh = 10 * px * cam.zoom, up = A[1] < B[1], y0 = Math.min(A[1] - hh, B[1]), y1 = Math.max(B[1], A[1] + hh), w = Math.max(44, 24 * px * cam.zoom); l.el.style.transform = `translate(${(A[0] + B[0]) / 2 - w / 2}px,${y0}px)`; l.el.style.width = w + 'px'; l.el.style.height = Math.max(44, y1 - y0) + 'px'; l.el.style.zIndex = Math.round(2000 - A[2]); l.el.style.visibility = ready ? 'visible' : 'hidden';
-  }
-  if (MAIL.said && (MAIL.left -= dt) <= 0) say('');   // timed by the animation, so a slow device still gets to read it after the whirl
-  // its own label stays away until the sign has gone and the pointer has left the icon (for a few frames, as the sign covers it on its way out)
-  if (MAIL.hush && !MAIL.said && MAIL.tag < .02) { if (MAIL.over) MAIL.hush = 4; else MAIL.hush--; }
-  MAIL.tag = lerp(MAIL.tag, MAIL.said ? 1 : 0, 1 - Math.exp(-dt * 14));
-  // the signs are objects in the world like any other: each has one place, over its icon, and one way to face, the icon's own at rest
-  for (const l of LINKS) {
-    const p = W.marks[l.i], s = SKY.ic[l.i], k = s * SIGN_S * smooth(.76, .99, intro), at = [p.x + .5, signY(l, s), p.z + .5]; if (k < .001) continue;
-    const hang = (g, t) => objs.push({ mesh: g.mesh, m: M4.trs(at, YAW0, k * t), block: 1, icon: 1, top: 1, flat: 1, line: false, shadow: false });
-    if (l.tip > .02) hang(l.label, l.tip);
-    if (l.tag > .02 && l.sign) { hang(l.sign, l.tag); const q = up3(at), f = k * vh / 2 / Math.tan(FOV / 2) / q[2]; icons.push({ x: q[0], y: q[1], d: q[2], w: l.sign.w / 2 * f * Math.abs(Math.cos(cam.yaw - YAW0)) + 2 * f, h: l.sign.h / 2 * f, hit: null }); }
-  }
-  { // the shuffle button: it stays put beside the lettering, faint until it's pointed at, with a whirl of its own
-    stir(MIX, dt); const s = ns * lerp(.2, 1, pop), [u, v] = SHUF.at, ip = [np[0] + Math.cos(FACE) * u * s, np[1] + v * s, np[2] - Math.sin(FACE) * u * s], sc = s * (1 + MIX.hov * .2), q = up3(ip), k = sc * vh / 2 / Math.tan(FOV / 2) / q[2], w = Math.max(44, SHUF.w * k), h = Math.max(44, SHUF.h * k);
-    if (pop > .02) objs.push({ mesh: MIX.mesh, m: M4.trs(ip, FACE + MIX.a + whirl(MIX.spin), sc), block: 1, ghost: lerp(.65, 1, MIX.hov), top: 1, flat: 1, line: false, shadow: false });
-    icons.push({ x: q[0], y: q[1], d: q[2] - 4, w: Math.max(22, (SHUF.w / 2 + 1) * k), h: Math.max(22, (SHUF.h / 2 + 1) * k), hit: MIX });
-    Object.assign(MIX.el.style, { transform: `translate(${q[0] - w / 2}px,${q[1] - h / 2}px)`, width: w + 'px', height: h + 'px', zIndex: 2001, visibility: popped > .9 ? 'visible' : 'hidden' });
-  }
-  { // what the pointer can run into besides the land itself: the portrait, the name, clouds and whatever flies past
-    const q = up3(hp), w = up3(np), k = vh / 2 / Math.tan(FOV / 2); icons.push({ x: q[0], y: q[1], d: q[2], w: 11 * hc * k / q[2], h: 14 * hc * k / q[2], hit: 'head' }, { x: w[0], y: w[1], d: w[2], w: (NAME.w / 2 * side + NAME.d / 2) * ns * k / w[2], h: NAME.h / 2 * ns * k / w[2], hit: 'name' });
-    const box = (o, a, b) => { const s = Math.hypot(o.m[0], o.m[1], o.m[2]), p = [o.m[12], o.m[13], o.m[14]]; return { lo: p.map((v, i) => v + a[i] * s), hi: p.map((v, i) => v + b[i] * s), hit: null }; }, f = M4.look(eye, [0, ty, 0]);
-    cast = { eye, name: icons[icons.length - 1], r: [f[0], f[4], f[8]], u: [f[1], f[5], f[9]], f: [-f[2], -f[6], -f[10]], icons, boxes: objs.flatMap((o) => clouds.some((c) => c.mesh === o.mesh) ? [W.world === 'alien' ? box(o, [-4, -4, -4], [4, 4, 4]) : W.world === 'city' ? box(o, [-11, -5, -4], [11, 4, 4]) : box(o, [-6, 0, -6], [6, 4, 6])] : o.mesh === mover ? [W.mover === 'ufo' ? box(o, [-5, -2, -5], [5, 3, 5]) : box(o, [-3, -1, -3], [3, 9, 3])] : []) };
-  }
-  const D = W.D, wc = D.water(W.look);
-  R.frame({ g, objs, lm, view, shadowKey: W.id + ':' + Math.round(intro * 12), bloom: lerp(0, .6, night),
-    water: { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea: D.sea ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0, uWE: D.we } },
-    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
-    pal: W.pal, specks: intro > .8 ? W.specks : null });
-};
-build(O1); fit(); requestAnimationFrame(frame); setTimeout(startHelper, 500);
-if (BLEED) {   // stay parked: no scrolling by touch or wheel, and any other scroll snaps back
-  history.scrollRestoration = 'manual'; const park = () => { if (scrollY !== TB) scrollTo({ top: TB, left: 0, behavior: 'instant' }); };
-  park(); for (const e of ['load', 'pageshow', 'resize', 'scroll']) addEventListener(e, park, { passive: true });
-  document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false }); addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+import{a as kt,b as P,c as pe,d as se,e as oe,f as Xe,g as Pt,h as Ge,i as _t,j as Je,k as Ft,l as Lt,m as St,n as Dt,o as Se,p as Ct,q as et,r as pt,s as Ue,t as Nt,u as zt,v as Bt,w as mt}from"./shared.js";var _={mul:(t,e)=>{let a=new Float32Array(16);for(let r=0;r<4;r++)for(let d=0;d<4;d++){let p=0;for(let y=0;y<4;y++)p+=t[y*4+d]*e[r*4+y];a[r*4+d]=p}return a},persp:(t,e,a,r)=>{let d=1/Math.tan(t/2);return new Float32Array([d/e,0,0,0,0,d,0,0,0,0,(r+a)/(a-r),-1,0,0,2*r*a/(a-r),0])},ortho:(t,e,a)=>new Float32Array([1/t,0,0,0,0,1/t,0,0,0,0,-2/(a-e),0,0,0,-(a+e)/(a-e),1]),look:(t,e)=>{let a=m=>{let T=Math.hypot(...m);return m.map(z=>z/T)},r=(m,T)=>[m[1]*T[2]-m[2]*T[1],m[2]*T[0]-m[0]*T[2],m[0]*T[1]-m[1]*T[0]],d=(m,T)=>m[0]*T[0]+m[1]*T[1]+m[2]*T[2],p=a(t.map((m,T)=>m-e[T])),y=a(r([0,1,0],p)),E=r(p,y);return new Float32Array([y[0],E[0],p[0],0,y[1],E[1],p[1],0,y[2],E[2],p[2],0,-d(y,t),-d(E,t),-d(p,t),1])},trs:(t,e=0,a=1,r=0,d=0)=>{let[p,y,E,m,T,z]=[Math.cos(e),Math.sin(e),Math.cos(r),Math.sin(r),Math.cos(d),Math.sin(d)],A=[p*T+y*m*z,E*z,-y*T+p*m*z,-p*z+y*m*T,E*T,y*z+p*m*T,y*E,-m,p*E].map(G=>G*a);return new Float32Array([A[0],A[1],A[2],0,A[3],A[4],A[5],0,A[6],A[7],A[8],0,t[0],t[1],t[2],1])},pt:(t,e)=>{let a=[0,1,2,3].map(r=>t[r]*e[0]+t[4+r]*e[1]+t[8+r]*e[2]+t[12+r]);return[a[0]/a[3],a[1]/a[3],a[2]/a[3],a[3]]}},Ie=`#version 300 es
+precision highp float; precision highp int; precision highp sampler2DShadow;
+uniform mat4 uVP,uSM; uniform float uT,uIn,uNight; uniform vec3 uSun,uSunC,uSkyC,uGndC,uEye,uHaze;
+float h21(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float intro(vec2 c){float a=clamp(uIn*1.9-min(length(c),50.)/45.*.9,0.,1.);a=1.-pow(1.-a,3.);return (a-1.)*95.;}
+vec3 lin(vec3 c){return c*c*(c*.3+.7);}
+vec3 outc(vec3 c){return pow(clamp(c,0.,1.),vec3(1./2.2));}
+`,qt=Ie+`uniform sampler2DShadow uSh;
+float shade(vec3 w,vec3 n){vec4 s=uSM*vec4(w+n*.35,1.);vec3 p=s.xyz*.5+.5;if(p.x<0.||p.y<0.||p.x>1.||p.y>1.||p.z>1.||p.z<0.)return 1.;return texture(uSh,vec3(p.xy,p.z-.0012));}   // one look: the map's own filtering softens the edge
+`,Ut=Ie+`
+layout(location=0) in vec3 aP; layout(location=1) in uvec4 aI; layout(location=2) in vec4 aC; layout(location=3) in vec4 aG;
+uniform mat4 uM; uniform vec4 uLm[5]; uniform float uWorld,uBlock;
+out vec3 vC,vG,vW; flat out vec3 vN; out float vA; flat out float vE,vH; flat out int vAn; flat out float vPh; out vec3 vL; flat out vec3 vMn;
+const vec3 N[6]=vec3[6](vec3(1,0,0),vec3(-1,0,0),vec3(0,1,0),vec3(0,-1,0),vec3(0,0,1),vec3(0,0,-1));
+void main(){
+ vec3 p=aP; vH=0.; vL=aP; vMn=N[aI.x];
+ if(aI.y>0u){vec4 l=uLm[aI.y];float k=l.w;vec3 d=p-l.xyz;p=l.xyz+d*vec3(1.+k*.05,1.+k*.1,1.+k*.05);vH=k;}
+ vec4 w=uM*vec4(p,1.); if(uWorld>.5)w.y+=intro(aP.xz);
+ vW=w.xyz; vN=normalize(mat3(uM)*N[aI.x]); vC=aC.rgb; if(uBlock>.5){vec3 n=N[aI.x];vC*=n.y>.5?.62:n.y<-.5?.32:abs(n.z)>.5?1.:.46;} vA=aC.a; vG=aG.rgb; vE=aG.a; vAn=int(aI.z); vPh=float(aI.w)/255.;
+ gl_Position=uVP*w;}`,It=qt+`
+in vec3 vC,vG,vW; flat in vec3 vN; in float vA; flat in float vE,vH; flat in int vAn; flat in float vPh; in vec3 vL; flat in vec3 vMn; out vec4 o; uniform vec3 uNeon[4];   // a scheme's a, b, c and its dark glass
+uniform float uFill,uFlat,uAlpha; uniform vec2 uGrad;   // uGrad: a low sun's middle and radius; it's painted like the sky, in dithered bands
+float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.47;}
+#ifdef TOWN
+// the city's moving lights, cell by cell: they change the colour and how strongly it glows
+void town(inout vec3 c,inout float e){
+ vec3 cell=floor(vL-vMn*.5+.01),cream=vec3(.918,.831,.667),glass=lin(uNeon[3]); float u=abs(vMn.x)>.5?cell.z:cell.x,y=cell.y,id=floor(vPh*255.+.5);
+ if(vAn==5){float on=step(.42,h21(vec2(vPh*91.+3.,floor(uT*.11+vPh*13.))));c=mix(glass,c,on);e*=on;}
+ else if(vAn==6){   // each screen runs through its own programme, a scene every few seconds, with a burst of static between
+  float t=uT*.2+vPh*7.,n=floor(t),f=fract(t),k=h21(vec2(n,id+2.)),T=floor(uT*5.),v; int i=int(mod(n+id,3.)); vec3 bg=uNeon[i],ink=k>.5?cream:uNeon[(i+1)%3];
+  float s=fract(k*7.3); if(s<.3)v=step(mod(u+y+T,6.),2.5); else if(s<.55)v=step(.5,h21(vec2(u+T,floor(y/2.)+id)))*step(.5,mod(y,2.)); else if(s<.8)v=step(mod(max(abs(mod(u,8.)-4.),abs(mod(y,8.)-4.))-T*.5,4.),1.5); else v=step(mod(y-T,5.),1.5);
+  if(f<.07)v=step(.5,h21(vec2(u+T*3.,y+T)));c=lin(mix(bg,ink,v));}
+ else if(vAn==7){float q=fract(y/22.-uT*.3+vPh);e=.1+.85*pow(q,5.);c=mix(glass,c,.3+.7*smoothstep(.45,.8,q));}
+ else if(vAn==8){float s=floor(id/8.),k=mod(id,8.),r=h21(vec2(s,4.)),on=1.; if(r<.45)on=step(k,fract(uT*.17+r*9.)*16.); else{float t=uT*.14+r*11.;if(h21(vec2(floor(t),s))<.5&&fract(t)<.13)on=step(.5,h21(vec2(floor(uT*8.),s)));}c=mix(glass,c,.3+.7*on);e*=.08+.92*on;}
+ else if(vAn==9){float on=step(mod(id-floor(uT*6.),6.),1.5);e*=.12+.88*on;c=mix(glass,c,.35+.65*on);}
+ else if(vAn==10){float q=fract(uT*.8),on=max(step(q,.14),step(.26,q)*step(q,.42));c=mix(lin(cream),c,on);}
+ else if(vAn==11){float r=floor(id/9.)-3.5,x=id-floor(id/9.)*9.-4.,k=floor(uT*.45),look=floor(h21(vec2(k,9.))*3.)-1.,q=fract(uT*.23),lid=q<.03||q>.97?0.:q<.05||q>.95?.5:1.,m=3.6*lid*(1.-x*x/23.);
+  bool in1=abs(r)<m,rim=in1&&!(abs(r)<m-1.)||(lid<.1&&abs(r+.5)<.6&&abs(x)<4.5); c=rim?glass:in1?(abs(x-look)<1.5&&abs(r)<1.6?glass:lin(vec3(1.))):lin(uNeon[1]); if(c==glass)e=0.;}
 }
-// a phone may take the graphics memory back while the page is away; start over when it returns
-cv.addEventListener('webglcontextlost', (e) => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
-window.__world = { icons: () => cast.icons, mix: MIX, head: () => spin, calm: () => intro === 1 && !leaving && !cam.to && !glide, w: () => W, links: LINKS, orb: () => SKY.orb && [(Math.tan(SKY.orb.x) / Math.tan(FOV / 2) * vh / vw * .5 + .5) * vw, (.5 - Math.tan(SKY.orb.y) / Math.tan(FOV / 2) * .5) * vh, SKY.orb.r * px], cam, st, pick, set: (o) => { cam.to = null; Object.assign(cam, o); } };
+#endif
+void main(){
+ if(uGrad.y>0.){float q=clamp((vW.y-uGrad.x)/uGrad.y*.5+.5,0.,1.);q=clamp(floor(q*7.+b4(gl_FragCoord.xy)+.5)/7.,0.,1.);
+  vec3 a=vec3(.8,.2,.2),b=vec3(.969,.463,.133),d=vec3(.996,.8,.33);o=vec4(q<.5?mix(a,b,q*2.):mix(b,d,q*2.-1.),.15);return;}
+ vec3 n=normalize(vN),c=lin(vC); float nl=max(dot(n,uSun),0.); float s=nl>0.?shade(vW,n):0.;
+ vec3 l=mix(uGndC,uSkyC,n.y*.5+.5)*(.35+.65*vA)*vA+uSunC*nl*s;
+ vec3 v=normalize(uEye-vW); l+=uFill*(.25+.75*max(dot(n,normalize(v+vec3(0,.5,0))),0.));
+ float e=vE; if(vAn==1)e*=uNight; else if(vAn==2)e*=step(.45,fract(uT*(.35+vPh*.5)+vPh*7.)); else if(vAn==3){float q=fract(vPh*3.-uT*.28);e*=pow(q,9.)*1.0+.10;} 
+#ifdef TOWN
+ else if(vAn>4)town(c,e);
+#endif
+
+ vec3 g=vG*vG*1.9*(vAn==1?1.:1.)*(.3+.7*uNight);
+ vec3 r=c*(l+g)*(1.-min(e,1.)*.85)+c*e*(.75+.3*uNight)+ (vAn==3?vec3(1.,.9,.6)*pow(e,4.)*.6:vec3(0.));
+ r+=c*vH*.3; r=mix(r,c*1.15,uFlat);
+ o=vec4(outc(r),uAlpha);}`,po=Ie+"layout(location=0) in vec3 aP; layout(location=1) in uvec4 aI; uniform mat4 uM; uniform float uWorld; void main(){vec4 w=uM*vec4(aP,1.);if(uWorld>.5)w.y+=intro(aP.xz);gl_Position=uSM*w;}",mo=`#version 300 es
+precision mediump float; void main(){}`,vo=Ie+`
+layout(location=0) in vec4 aT; layout(location=1) in vec4 aC; layout(location=2) in vec4 aM; layout(location=3) in vec4 aS;
+uniform float uWave,uSea; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
+void main(){
+ int ni=int(aT.w); float bot=ni==0?aS.x:ni==1?aS.y:ni==4?aS.z:aS.w; if(ni!=2&&bot>9000.){gl_Position=vec4(2.,2.,2.,1.);return;}   // a side this cell doesn't have
+ vec4 aP=vec4(aC.x+aT.x*aC.z,aT.z>.5?aC.w:bot,aC.y+aT.y*aC.z,aT.z); vec2 aQ=aC.xy+aC.z*.5; float aN=aT.w;
+ float shore=aM.x,sea=aM.z; float h=0.;
+ if(sea>.5){float a=sin(shore*.75+uT*1.1+sin(aQ.x*.11+aQ.y*.07)*1.6);float b=sin(aQ.x*.23+aQ.y*.31-uT*.8);h=(a*.8*smoothstep(0.,3.,shore)*smoothstep(30.,12.,shore)+b*.6)*uWave;}
+ else h=sin(aM.y*.5-uT*2.)*.35*uWave;
+ h=floor(h+.5)*.5; float far=max(0.,length(aQ)-32.); float drop=floor(far*far*.0062*uSea*2.)/2.; vH=h;
+ float y=(aP.w>.5?aP.y+h:aP.y)-drop; vDrop=aP.w>.5?0.:aP.y;
+ vec3 w=vec3(aP.x,y,aP.z); w.y+=intro(aQ); vW=w; vQ=aQ; vM=aM; vNi=int(aN); gl_Position=uVP*vec4(w,1.);}`,yo=qt+`
+flat in vec2 vQ; flat in vec4 vM; in vec3 vW; flat in float vH; flat in int vNi; in float vDrop; out vec4 o;
+uniform vec3 uW[4]; uniform float uWE; uniform float uFoam;
+void main(){
+ vec3 n=vNi==2?vec3(0,1,0):vNi==0?vec3(1,0,0):vNi==1?vec3(-1,0,0):vNi==4?vec3(0,0,1):vec3(0,0,-1);
+ float shore=vM.x,s=vM.y,sea=vM.z,acr=vM.w; vec3 c; float a=1.,e=uWE;
+ vec2 q=vQ; float nz=h21(q);
+ if(vNi!=2&&vW.y<-1.&&sea<.5){ // the river pouring off the edge
+  float st=h21(vec2(floor(dot(q,vec2(1.,-1.))),floor(vW.y+uT*13.)*.37)); c=st>.8?uW[2]:st>.4?uW[1]:uW[0]; a=smoothstep(-22.,-14.,vW.y+st*3.)>.5?1.:0.; if(a<.5)discard;
+ } else if(sea>.5){
+  c=shore<2.5?uW[1]:shore<26.+(nz-.5)*5.?uW[0]:uW[3]; // three plain depths
+  float ph=sin(shore*.75+uT*1.1+sin(q.x*.11+q.y*.07)*1.6);
+  float f=step(.93-nz*.25,ph)*step(shore,2.6)+step(shore,1.1)*step(.45,h21(q+floor(uT*1.2+nz*3.)));
+  float cr=step(.982,h21(floor(q/vec2(4.,1.5))+floor(uT*.5+nz*.2)))*step(shore,60.); c=mix(c,uW[2],min(1.,f)); if(f<.5&&cr>.5)c=shore>26.?uW[0]:uW[1];
+  
+ } else {
+  float lane=floor(acr); float k=h21(vec2(lane,floor((s-uT*(5.+h21(vec2(lane,3.))*3.))/4.))); c=k>.82?uW[2]:k>.45?uW[1]:uW[0];
+  e*=.8;
+ }
+ c=lin(c); if(sea>.5)n=vec3(0,1,0); float nl=max(dot(n,uSun),0.),sh=shade(vW,n);
+ vec3 r=c*(mix(uGndC,uSkyC,n.y*.5+.5)+uSunC*nl*sh)+c*e*(.6+.7*uNight);
+ vec3 v=normalize(uEye-vW); float gl=0.*step(.93,h21(q+floor(uT*2.+nz*4.)*.17))*pow(max(dot(reflect(-uSun,n),v),0.),6.); r+=uSunC*gl*sh*.8;
+ o=vec4(outc(r),a);}`,tt=`#version 300 es
+void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,.9999,1.);}`,Wt=`#version 300 es
+precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown; uniform vec3 uStarC; out vec4 o;
+float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.5;}
+void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCoord.y-uLow)/uR.y;float n=26.;y=clamp(floor(y*8.+b4(g)*.9)/7.,0.,1.);
+ vec3 c=y>.5?mix(uB,uA,(y-.5)*2.):mix(uC,uB,max(0.,y)*2.);
+ vec2 s=g+floor(vec2(uYaw*260./uPx*3.,-uPit*260./uPx*3.));vec2 k=floor(s/13.);vec2 l=s-k*13.;float r=h(k);vec2 q=1.+floor(vec2(h(k+7.),h(k+13.))*11.);
+ // steady stars, each with its own brightness
+ float st=step(1.-.2*uStar,r)*step(abs(l.x-q.x)+abs(l.y-q.y),.5);
+ c=mix(c,uStarC,st*max(0.,uNight*1.3-.3)*(.35+.65*h(k+5.)));
+ // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps, their feet lost in the glow
+ 
+#ifdef TOWN
+ for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor((uPit-.075)*sp*.8));
+  float best=0.,win=0.,red=0.;
+  for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id=floor(X/w),lx=X-id*w,r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),cl=.5+.5*sin(id*w*.021+f*2.1)*sin(id*w*.0083+f*4.7+1.);
+   float top=floor(uR.y*(mix(.25,.05,n)+cl*mix(.19,.11,n)+r1*r1*r1*mix(.2,.26,n))),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
+   // rooftops: flat, stepped in, tapering to a spire, or cut on the slant
+   float t=top;if(r3<.3)t=top-step(hw*.55,dx)*floor(top*.12)-step(hw*.8,dx)*floor(top*.1);else if(r3<.42)t=top+8.-floor(dx)*5.;else if(r3<.5)t=top-floor((lx-a)*.5);
+   float in1=step(a,lx)*step(lx,e-1.),b=in1*step(p.y,t),mast=step(dx,.5)*step(p.y,top+5.+floor(r2*9.))*step(.55,fract(r1*43.));
+   float q=h(vec2(floor(lx/2.)+id*7.,floor(p.y/3.)+f*31.+o*9.));q=fract(q+floor(uT*.05+q*37.)*.618);float lit=b*step(a+1.,lx)*step(lx,e-2.)*step(p.y,t-3.)*step(1.,mod(p.y,3.))*step(mod(p.y,3.),1.5)*step(mix(.9,.8,n),q);
+   if(max(b,mast)>.5){best=1.;win=lit;red=mast*(1.-b)*step(top+4.+floor(r2*9.),p.y);}}
+  float up=clamp(p.y/(uR.y*mix(.34,.26,n)),0.,1.);vec3 tone=mix(mix(uB,uC,.5),mix(uA,uB,.25),pow(n,.7));
+  c=mix(c,tone,best*(.12+.88*up)*mix(.6,.92,n));c=mix(c,uStarC,win*up*mix(.22,.5,n));c=mix(c,vec3(.8,.2,.25),red*step(1.5,f)*.7*step(.45,fract(uT*.35+best*f*.23+floor(p.x/w)*.37)));}
+#endif
+ o=vec4(c,0.);}`,xo=Ie+`
+layout(location=0) in vec3 aP; layout(location=1) in float aN; layout(location=2) in vec3 aA; layout(location=3) in vec3 aB; layout(location=4) in vec2 aR; layout(location=5) in vec3 aC; uniform int uKind; uniform float uSz; flat out vec3 vC;
+const vec3 N[6]=vec3[6](vec3(1,0,0),vec3(-1,0,0),vec3(0,1,0),vec3(0,-1,0),vec3(0,0,1),vec3(0,0,-1));
+void main(){float q=aR.y*6.28,p=fract(uT*aR.x+aR.y*7.),r=fract(aR.y*37.),sz=uSz*(.75+r*.5);float k=p;bool lit=uKind==3||uKind==4;
+ if(uKind==1)k=min(1.,p*1.04); else if(uKind==2)k=min(1.,p*1.3);           // lands, and lies there a moment
+ vec3 b=mix(aA,aB,k);float sw=sin(k*3.1416);                                // sways on the way, but starts and ends where it should
+ if(uKind==1)b.xz+=vec2(sin(uT*.6+q),cos(uT*.5+q))*1.5*sw;
+ else if(uKind==2){b.xz+=vec2(sin(uT*1.1+q),cos(uT*.9+q*2.))*2.2*sw;sz*=smoothstep(0.,.05,p)*smoothstep(1.,.94,p);}
+ else if(uKind==3){b+=vec3(sin(uT*.6+q)*2.,sin(uT*.8+q*3.)*.8,cos(uT*.5+q*2.)*2.)*sw;sz*=max(0.,sin(p*18.8));}
+ else if(uKind==4){b.xz+=vec2(sin(uT*.5+q),cos(uT*.4+q))*1.5*sw;sz*=smoothstep(0.,.06,p)*(1.-p);}
+ else {b.y+=sw*(1.+r*2.)-.6;sz*=sw;}
+ sz*=smoothstep(.8,1.,uIn);
+ vC=lin(aC);if(!lit)vC*=uSkyC*1.5+uSunC*(.5+.5*max(0.,dot(N[int(aN)],uSun)));else vC*=1.6;
+ b=floor(b*2.)/2.;if((uKind==6||uKind==1)&&distance(b,uEye)<75.){gl_Position=vec4(2.,2.,2.,1.);return;}gl_Position=uVP*vec4(b+(uKind==6?aP*vec3(.3,0.,.3)+normalize(aB-aA)*aP.y*(2.6+r*1.8):aP*sz),1.);}`,bo=Ie+"flat in vec3 vC;out vec4 o;void main(){o=vec4(outc(vC),.4);}",Ot=`#version 300 es
+precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];out vec4 o;
+float bay(vec2 p){int x=int(p.x)&1,y=int(p.y)&1;return x==y?(x==0?.1:.6):(x==0?.85:.35);}
+float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*900./(908.-d*892.);}
+void main(){vec2 u=gl_FragCoord.xy*uD;
+#ifdef BLOOM
+ if(uMode<.5){vec3 c=texture(uX,u).rgb;float m=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b));o=vec4(c*smoothstep(.72,1.,m)*(.25+.75*smoothstep(.1,.5,m-n)),1.);}
+ else if(uMode<2.5){vec2 d=uMode<1.5?vec2(uD.x,0.):vec2(0.,uD.y);vec3 c=vec3(0.);float w=0.;for(int i=-7;i<=7;i++){float k=exp(-float(i*i)/18.);c+=texture(uX,u+d*float(i)).rgb*k;w+=k;}o=vec4(c/w,1.);}
+#else
+ {vec4 s=texture(uX,u);
+  if(abs(s.a-.55)>.03){float k=9.;for(int i=0;i<4;i++){vec2 q=u+vec2(i==0?uD.x:i==1?-uD.x:0.,i==2?uD.y:i==3?-uD.y:0.);if(abs(texture(uX,q).a-.55)<.03)k=min(k,z(q)-z(u));}if(k<0.){o=vec4(uPal[0],1.);return;}}   // lettering wears a dark line outside its edge
+  if(abs(s.a-.5)>.02){float a=0.,b=0.,d0=z(u);for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){int m=abs(i)+abs(j);if(m==0||m>2)continue;vec2 q=u+uD*vec2(i,j);if(abs(texture(uX,q).a-.5)<.02&&z(q)<d0){if(m==1)a=1.;else b=1.;}}if(a+b>0.){o=vec4(a>0.?uPal[6]:uPal[0],1.);return;}}   // icons wear a white one, with a dark one round that
+ vec3 gw=texture(uB,u).rgb*uAmt;if(abs(s.a-.15)<.02){o=vec4(s.rgb,1.);return;}if(s.a<.2){float q=max(gw.r,max(gw.g,gw.b));o=vec4(s.rgb+(q>.02?gw/q*floor(q*9.+bay(gl_FragCoord.xy))/9.:vec3(0.)),1.);return;}vec3 c=s.rgb+gw*.5;
+  if(s.a>.6){float d=z(u),m=0.;m=max(m,z(u+vec2(uD.x,0.))-d);m=max(m,z(u-vec2(uD.x,0.))-d);m=max(m,z(u+vec2(0.,uD.y))-d);m=max(m,z(u-vec2(0.,uD.y))-d);if(m>uLine)c=s.a<.8?vec3(.35,.41,.53):c*.52;}
+  vec3 b=c;float bd=9.;for(int i=0;i<33;i++){vec3 e=uPal[i]-c;float rm=(uPal[i].r+c.r)*.5;float k=(2.+rm)*e.r*e.r+4.*e.g*e.g+(3.-rm)*e.b*e.b;if(k<bd){bd=k;b=uPal[i];}}
+  o=vec4(b,1.);}
+#endif
+}`,wo=["#181425","#262b44","#3a4466","#5a6988","#8b9bb4","#c0cbdc","#ffffff","#3e2731","#733e39","#8f5748","#b86f50","#c28569","#d9a07c","#ead4aa","#e4a672","#be4a2f","#a8534a","#f77622","#feae34","#fee761","#a22633","#e43b44","#f6757a","#68386c","#b55088","#193c3e","#265c42","#3e8948","#63c74d","#124e89","#0099db","#2ce8f5","#e3c172"];function Xt(t){let e=t.getContext("webgl2",{antialias:!1,alpha:!1,depth:!1,stencil:!1}),a=e.getExtension("KHR_parallel_shader_compile"),r=(u,h)=>{let f=e.createProgram();for(let[n,w]of[[e.VERTEX_SHADER,u],[e.FRAGMENT_SHADER,h]]){let R=e.createShader(n);e.shaderSource(R,w),e.compileShader(R),e.attachShader(f,R)}return e.linkProgram(f),{p:f,u:{}}},d=({p:u,u:h})=>{if(!e.getProgramParameter(u,e.LINK_STATUS))throw Error(e.getAttachedShaders(u).map(f=>e.getShaderInfoLog(f)).join(`
+`)+e.getProgramInfoLog(u));for(let f=e.getProgramParameter(u,e.ACTIVE_UNIFORMS)-1;f>=0;f--){let n=e.getActiveUniform(u,f);h[n.name.replace("[0]","")]={l:e.getUniformLocation(u,n.name),t:n.type}}},p=(u,h)=>u.replace(`
+`,`
+#define ${h}
+`),y={main:[Ut,It],mainCity:[Ut,p(It,"TOWN")],sh:[po,mo],water:[vo,yo],sky:[tt,Wt],skyCity:[tt,p(Wt,"TOWN")],speck:[xo,bo],post:[tt,Ot],bloom:[tt,p(Ot,"BLOOM")]},E={},m=u=>{let h=0;for(let f of u)E[f]||(E[f]=r(...y[f]),h++);h&&e.flush()},T=u=>{let h=E[u];return h?h.ok?!0:a&&!e.getProgramParameter(h.p,a.COMPLETION_STATUS_KHR)?!1:(d(h),h.ok=!0):!1},z=u=>(m(u),new Promise((h,f)=>{let n=()=>{try{if(u.every(T))return h()}catch(w){return f(w)}setTimeout(n,2)};n()})),A=(u,h)=>{e.useProgram(u.p);for(let f in h){let n=u.u[f];if(!n)continue;let w=h[f];n.t===e.FLOAT_MAT4?e.uniformMatrix4fv(n.l,!1,w):n.t===e.FLOAT_VEC4?e.uniform4fv(n.l,w):n.t===e.FLOAT_VEC3?e.uniform3fv(n.l,w):n.t===e.FLOAT_VEC2?e.uniform2fv(n.l,w):n.t===e.FLOAT?e.uniform1f(n.l,w):e.uniform1i(n.l,w)}},G=(u={})=>new Float32Array(wo.flatMap(h=>Xe(u[h]||h).map(f=>f/255))),B=G(),N=2048,V=e.createTexture(),$=e.createFramebuffer();e.bindTexture(e.TEXTURE_2D,V),e.texStorage2D(e.TEXTURE_2D,1,e.DEPTH_COMPONENT24,N,N);for(let[u,h]of[[e.TEXTURE_COMPARE_MODE,e.COMPARE_REF_TO_TEXTURE],[e.TEXTURE_COMPARE_FUNC,e.LEQUAL],[e.TEXTURE_MIN_FILTER,e.LINEAR],[e.TEXTURE_MAG_FILTER,e.LINEAR],[e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE],[e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE]])e.texParameteri(e.TEXTURE_2D,u,h);e.bindFramebuffer(e.FRAMEBUFFER,$),e.framebufferTexture2D(e.FRAMEBUFFER,e.DEPTH_ATTACHMENT,e.TEXTURE_2D,V,0),e.drawBuffers([e.NONE]);let U=e.createVertexArray(),H=({data:u,ix:h})=>{let f=e.createVertexArray(),n=e.createBuffer(),w=e.createBuffer();e.bindVertexArray(f),e.bindBuffer(e.ARRAY_BUFFER,n),e.bufferData(e.ARRAY_BUFFER,u,e.STATIC_DRAW),e.bindBuffer(e.ELEMENT_ARRAY_BUFFER,w),e.bufferData(e.ELEMENT_ARRAY_BUFFER,h,e.STATIC_DRAW),e.vertexAttribPointer(0,3,e.FLOAT,!1,Ge,0),e.vertexAttribIPointer(1,4,e.UNSIGNED_BYTE,Ge,12),e.vertexAttribPointer(2,4,e.UNSIGNED_BYTE,!0,Ge,16),e.vertexAttribPointer(3,4,e.UNSIGNED_BYTE,!0,Ge,20);for(let R=0;R<4;R++)e.enableVertexAttribArray(R);return e.bindVertexArray(null),{vao:f,n:h.length,free(){e.deleteVertexArray(f),e.deleteBuffer(n),e.deleteBuffer(w)}}},ce=e.createBuffer(),he=e.createBuffer();{let u=[[0,0,1],[1,0,1],[1,1,1],[0,1,1]].map(f=>[...f,2]),h=(f,n)=>[[0,1],[1,1],[1,0],[0,0]].map(([w,R],S)=>[...n(S===0||S===3?0:1),R,f]);u.push(...h(0,f=>[1,f]),...h(1,f=>[0,f]),...h(4,f=>[f,1]),...h(5,f=>[f,0])),e.bindBuffer(e.ARRAY_BUFFER,ce),e.bufferData(e.ARRAY_BUFFER,new Float32Array(u.flat()),e.STATIC_DRAW),e.bindBuffer(e.ELEMENT_ARRAY_BUFFER,he),e.bufferData(e.ELEMENT_ARRAY_BUFFER,new Uint16Array([0,1,2,3,4].flatMap(f=>[0,1,2,0,2,3].map(n=>f*4+n))),e.STATIC_DRAW)}let Z=u=>{let h=e.createVertexArray(),f=e.createBuffer();e.bindVertexArray(h),e.bindBuffer(e.ARRAY_BUFFER,ce),e.enableVertexAttribArray(0),e.vertexAttribPointer(0,4,e.FLOAT,!1,0,0),e.bindBuffer(e.ELEMENT_ARRAY_BUFFER,he),e.bindBuffer(e.ARRAY_BUFFER,f),e.bufferData(e.ARRAY_BUFFER,u,e.STATIC_DRAW);for(let n=1;n<4;n++)e.enableVertexAttribArray(n),e.vertexAttribPointer(n,4,e.FLOAT,!1,48,(n-1)*16),e.vertexAttribDivisor(n,1);return e.bindVertexArray(null),{vao:h,n:u.length/12,free(){e.deleteVertexArray(h),e.deleteBuffer(f)}}},v=null,I=(()=>{let u=[];[[0,1],[0,0],[1,1],[1,0],[2,1],[2,0]].forEach(([n,w],R)=>{let S=[[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]];for(let[L,D]of S){let o=[0,0,0];o[n]=w-.5,o[(n+1)%3]=L-.5,o[(n+2)%3]=D-.5,u.push(...o,R)}});let f=e.createVertexArray();return e.bindVertexArray(f),e.bindBuffer(e.ARRAY_BUFFER,e.createBuffer()),e.bufferData(e.ARRAY_BUFFER,new Float32Array(u),e.STATIC_DRAW),e.enableVertexAttribArray(0),e.vertexAttribPointer(0,3,e.FLOAT,!1,16,0),e.enableVertexAttribArray(1),e.vertexAttribPointer(1,1,e.FLOAT,!1,16,12),v=e.createBuffer(),e.bindBuffer(e.ARRAY_BUFFER,v),[[2,3,0],[3,3,12],[4,2,24],[5,3,32]].forEach(([n,w,R])=>{e.enableVertexAttribArray(n),e.vertexAttribPointer(n,w,e.FLOAT,!1,44,R),e.vertexAttribDivisor(n,1)}),e.bindVertexArray(null),f})(),g=u=>{e.bindBuffer(e.ARRAY_BUFFER,v),e.bufferData(e.ARRAY_BUFFER,u,e.STATIC_DRAW)},W=null,j=null,J=null,ee=null,fe=0,ye=0,de=null;return{upload:H,palOf:G,uploadWater:Z,uploadSpecks:g,size:(u,h)=>{if(u===fe&&h===ye)return;fe=u,ye=h,t.width!==u&&(t.width=u),t.height!==h&&(t.height=h),W&&(e.deleteTexture(W),e.deleteTexture(j),e.deleteFramebuffer(J),ee.forEach(S=>{e.deleteTexture(S.t),e.deleteFramebuffer(S.f)}));let f=(S,L)=>{let D=e.createTexture();e.bindTexture(e.TEXTURE_2D,D),e.texStorage2D(e.TEXTURE_2D,1,e.RGBA8,S,L);for(let s of[e.TEXTURE_MIN_FILTER,e.TEXTURE_MAG_FILTER])e.texParameteri(e.TEXTURE_2D,s,e.LINEAR);e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE);let o=e.createFramebuffer();return e.bindFramebuffer(e.FRAMEBUFFER,o),e.framebufferTexture2D(e.FRAMEBUFFER,e.COLOR_ATTACHMENT0,e.TEXTURE_2D,D,0),{t:D,f:o,w:S,h:L}},n=f(u,h);j=n.t,J=n.f,W=e.createTexture(),e.bindTexture(e.TEXTURE_2D,W),e.texStorage2D(e.TEXTURE_2D,1,e.DEPTH_COMPONENT24,u,h);for(let S of[e.TEXTURE_MIN_FILTER,e.TEXTURE_MAG_FILTER])e.texParameteri(e.TEXTURE_2D,S,e.NEAREST);for(let S of[e.TEXTURE_WRAP_S,e.TEXTURE_WRAP_T])e.texParameteri(e.TEXTURE_2D,S,e.CLAMP_TO_EDGE);e.bindFramebuffer(e.FRAMEBUFFER,J),e.framebufferTexture2D(e.FRAMEBUFFER,e.DEPTH_ATTACHMENT,e.TEXTURE_2D,W,0);let w=Math.max(1,u>>1),R=Math.max(1,h>>1);ee=[f(w,R),f(w,R)]},frame:u=>{let{g:h,objs:f,water:n,sky:w,specks:R}=u;e.enable(e.DEPTH_TEST),e.disable(e.BLEND),e.depthMask(!0),e.colorMask(!0,!0,!0,!0);let S=!!u.city,L=E[S?"mainCity":"main"];if(u.shadowKey!==de&&f.some(c=>c.world)&&T("sh")){de=u.shadowKey,e.bindFramebuffer(e.FRAMEBUFFER,$),e.viewport(0,0,N,N),e.clear(e.DEPTH_BUFFER_BIT),e.enable(e.POLYGON_OFFSET_FILL),e.polygonOffset(1.5,3),A(E.sh,h);for(let c of f)c.world&&(A(E.sh,{uM:c.m,uWorld:1}),e.bindVertexArray(c.mesh.vao),e.drawElements(e.TRIANGLES,c.mesh.n,e.UNSIGNED_INT,0));e.disable(e.POLYGON_OFFSET_FILL)}e.bindFramebuffer(e.FRAMEBUFFER,J),e.viewport(0,0,fe,ye),e.clear(e.DEPTH_BUFFER_BIT),e.depthMask(!1),e.disable(e.DEPTH_TEST),A(E[S?"skyCity":"sky"],{...w,uR:[fe,u.view.rows],uLow:u.view.below}),e.bindVertexArray(U),e.drawArrays(e.TRIANGLES,0,3),e.enable(e.DEPTH_TEST),e.depthMask(!0),e.depthFunc(e.LEQUAL),e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,V),A(L,{...h,uSh:0,uLm:u.lm});let D=c=>{A(L,{uM:c.m,uWorld:c.world?1:0,uFill:c.fill||0,uFlat:c.flat||0,uBlock:c.block?1:0,uGrad:c.grad||[0,0],uAlpha:c.ghost?.15:c.icon?.5:c.block?.55:c.line===!1?.4:c.rim?.7:1}),e.bindVertexArray(c.mesh.vao),e.drawElements(e.TRIANGLES,c.mesh.n,e.UNSIGNED_INT,0)};for(let c of f)c.top||D(c);n&&n.mesh.n&&T("water")&&(A(E.water,{...h,...n.u,uSh:0}),e.bindVertexArray(n.mesh.vao),e.drawElementsInstanced(e.TRIANGLES,30,e.UNSIGNED_SHORT,0,n.mesh.n)),R&&T("speck")&&(A(E.speck,{...h,...R}),e.bindVertexArray(I),e.depthMask(!1),e.drawArraysInstanced(e.TRIANGLES,0,36,R.n),e.depthMask(!0),A(L,{}));for(let c of f)c.top&&!c.ghost&&D(c);for(let c of f)c.ghost&&(e.colorMask(!1,!1,!1,!1),D(c),e.colorMask(!0,!0,!0,!0),e.enable(e.BLEND),e.blendColor(0,0,0,c.ghost),e.blendFuncSeparate(e.CONSTANT_ALPHA,e.ONE_MINUS_CONSTANT_ALPHA,e.ONE,e.ZERO),D(c),e.disable(e.BLEND));e.disable(e.DEPTH_TEST),e.bindVertexArray(U);let[o,s]=ee,M=(c,b,k,C,te,be=1)=>{e.bindFramebuffer(e.FRAMEBUFFER,c),e.viewport(0,0,b,k),e.bindTexture(e.TEXTURE_2D,C),A(te<3?E.bloom:E.post,{uX:0,uD:[1/b,1/k],uMode:te,uAmt:be}),e.drawArrays(e.TRIANGLES,0,3)},x=u.bloom>.004&&T("bloom");x&&(M(o.f,o.w,o.h,j,0),M(s.f,o.w,o.h,o.t,1),M(o.f,o.w,o.h,s.t,2)),e.activeTexture(e.TEXTURE1),e.bindTexture(e.TEXTURE_2D,o.t),e.activeTexture(e.TEXTURE2),e.bindTexture(e.TEXTURE_2D,W),e.activeTexture(e.TEXTURE0),A(E.post,{uB:1,uZ:2,uLine:3.2,uPal:u.pal||B}),M(null,fe,ye,j,3,x?u.bloom:0),e.activeTexture(e.TEXTURE1),e.bindTexture(e.TEXTURE_2D,null),e.activeTexture(e.TEXTURE2),e.bindTexture(e.TEXTURE_2D,null),e.activeTexture(e.TEXTURE0)},want:m,ready:z,done:T,gl:e}}var Fe=t=>document.querySelector(t),Pe=Fe("#world"),ct=CSS.supports("-webkit-touch-callout: none")&&CSS.supports("font: -apple-system-body")&&!navigator.standalone,ft=80,To=160,eo=t=>{let e=document.createElement("div");return e.style.cssText=`position:fixed;top:0;left:0;width:0;height:${t};visibility:hidden;pointer-events:none`,document.body.append(e),e},Eo=eo("100svh"),Mo=eo("100lvh");ct&&(document.documentElement.classList.add("bleed"),document.documentElement.style.setProperty("--off",ft+"px"));var to=()=>{let t=Math.max(innerHeight,Mo.offsetHeight),e=Math.min(innerHeight,Eo.offsetHeight||innerHeight),a=Math.max(1,devicePixelRatio||1),r=Math.max(1,Math.round(Math.min(innerWidth/190,e/280)*a-.15)/a),d=Math.ceil(innerWidth/r),p=Math.ceil(e/r);return{full:t,seen:e,px:r,w:d,h:p,view:{above:ct?Math.ceil(ft/r):0,rows:p,below:Math.ceil((t-e+(ct?To:0))/r)}}};{let t=to();Pe.width=t.w,Pe.height=t.view.above+t.h+t.view.below}var Q=Xt(Pe),De=Math.PI*2,Gt=Math.SQRT1_2,Ht=t=>t.map(e=>(e/255)**2.2),ot=t=>Xe(t).map(e=>e/255),rt={hash:location.hash,seed:1+Math.floor(Math.random()*99999),rnd:[0,0,0,0].map(Math.random)},{st:le,LOOK:oo}=zt(rt.hash,rt.seed,rt.rnd),Tt=()=>oo[le.world],Oe=null,Ao=0,He=new Map,go=()=>{try{Oe=new Worker(new URL("./worker.js",import.meta.url),{type:"module"})}catch{return}Oe.onmessage=({data:t})=>{let e=He.get(t.id);He.delete(t.id),t.error?e?.no(Error(t.error)):e?.ok(t.out)},Oe.onerror=t=>{t.preventDefault(),Oe=null;for(let e of He.values())e.no(Error("helper failed"));He.clear()}},Ro=t=>new Promise((e,a)=>{if(!Oe)return a(Error("no helper"));let r=++Ao;He.set(r,{ok:e,no:a}),Oe.postMessage({id:r,job:t})}).catch(()=>mt(t).out),ko={island:15,desert:7.4,alien:11,city:11},Po={island:[.5,.95,.5],desert:[-.75,.62,.5],alien:[-.45,.9,.5],city:[-.35,.9,.5]},at=[[0,[10,12,38],[20,24,64],[40,40,90],0,0],[3.75,[10,12,38],[20,24,64],[40,40,90],0,0],[4.75,[16,18,52],[40,38,90],[92,62,112],.05,.15],[5.75,[28,32,82],[78,64,122],[196,110,120],.2,.45],[6.75,[60,96,170],[190,140,160],[250,180,120],.55,.6],[7.75,[66,124,206],[160,170,200],[245,205,160],.85,.35],[9,[70,140,220],[120,180,235],[190,225,240],1,.08],[12,[52,128,222],[104,172,236],[180,220,244],1,0],[16,[60,126,210],[120,170,225],[220,210,190],1,.12],[17.5,[62,104,184],[170,150,170],[245,190,130],.85,.5],[18.75,[64,80,150],[200,120,120],[250,170,90],.65,.8],[19.75,[40,40,96],[120,70,120],[230,110,80],.35,.7],[20.75,[22,24,64],[56,46,104],[120,70,110],.14,.35],[22.25,[10,12,38],[20,24,64],[40,40,90],0,0],[24,[10,12,38],[20,24,64],[40,40,90],0,0]],_o=(t,e,a)=>{if(e==="alien")return{A:[9,6,24],B:[26,14,52],C:[62,24,84],L:.22,W:0};if(e==="city"){let B=Je[a].sky;return{A:B.slice(0,3),B:B.slice(3,6),C:B.slice(6),L:.42,W:0}}let r=0;for(;r<at.length-2&&at[r+1][0]<=t;)r++;let d=at[r],p=at[r+1],y=(t-d[0])/(p[0]-d[0]),[E,m,T]=[1,2,3].map(B=>oe(d[B],p[B],y)),z=P(d[4],p[4],y),A=P(d[5],p[5],y);return e==="desert"&&((B,N,V)=>{let $=[0,1,2].map(U=>oe(N[U],B[U],z));E=oe(E,$[0],V),m=oe(m,$[1],V),T=oe(T,$[2],V)})(_t[a].sky,[[14,13,30],[36,30,40],[78,60,52]],.55),{A:E,B:m,C:T,L:z,W:A}},Fo=t=>{let e=Je[t];return e?new Float32Array([e.a,e.b,e.c,e.t[2]].flatMap(a=>Xe(a).map(r=>r/255))):new Float32Array(12)},Et=t=>[...t==="city"?["mainCity","skyCity"]:["main","sky"],"post",...t==="island"?[]:["bloom"]],Mt=["sh","water","speck","bloom"],Lo=.05;performance.mark("site: start");Q.want(Et(le.world));var ve=Bt().out;performance.mark("site: fixed models");await Q.ready(Et(le.world));performance.mark("site: shaders");var re=t=>Q.upload(t),So=re(ve.head),Do=re(ve.headB),Co=re(ve.name),No=re(ve.sun),zo=re(ve.sunRed),Bo=re(ve.giant),Ne=[["github","GitHub"],["linkedin","LinkedIn"],["scroll","R\xE9sum\xE9"],["mail","Email"]].map(([t,e],a)=>({k:t,label:e,i:a,mesh:re(ve.icons[t]),w:ve.icons[t].nx,h:ve.icons[t].ny,el:Fe(`[data-link="${t}"]`),hov:0,tip:0,a:0,spin:0})),ue={k:"shuffle",mesh:re(ve.icons.shuffle),el:Fe('[data-link="shuffle"]'),hov:0,tip:0,a:0,spin:0},dt=[...Ne,ue],ao=0,_e=!0,l=null,O=0,Te=!1,Ye=[],Ae=null,no=(t,e)=>Q.palOf({desert:St,island:()=>Lt,alien:Dt,city:Ft}[t](e)),Uo=(t,e,a)=>({stub:!0,marks:[0,1,2,3].map(()=>({x:0,y:0,z:0,h:0})),P:null,mover:null,path:null,seed:a,id:++ao,D:Se[t],world:t,look:e,mesh:null,water:null,vox:null,specks:null,pal:no(t,e)}),Vt=t=>{l&&(l.mesh?.free(),l.water?.free(),Ye.forEach(d=>d.mesh.free()),Ae?.free());let e=Se[t.world];l={marks:t.marks,P:t.P,mover:t.mover,path:t.path,seed:t.seed,id:++ao,D:e,world:t.world,look:t.look,mesh:re(t.mesh),water:Q.uploadWater(t.water),vox:Object.assign(Object.create(Pt.prototype),t.vox),pal:no(t.world,t.look)},l.specks=t.specks&&{uKind:t.specks.uKind,n:t.specks.n,uSz:t.specks.uSz},t.specks&&Q.uploadSpecks(t.specks.paths);let a=kt(t.seed+77),r=(d,p,y,E,m,T)=>({mesh:d,a:p+(a()-.5)*.25,rad:y,y:E+a()*2,s:m,spin:T,p:a()*De});Ye=e.nCloud?[[1.25,48,32],[-1.35,52,28],[-.35,44,21]].map((d,p)=>r(re(t.hang[p]),...d,.9,0)):t.world==="alien"?[[1.2,47,1,.09],[-1.25,50,33,-.06],[.25,46,25,.08]].map(([d,p,y,E],m)=>r(re(t.hang[m]),d,p,y,1,E)):t.world==="city"?[[1.2,50,26,.62],[-1.3,54,12,.8],[.3,48,25,.42]].map(([d,p,y,E],m)=>r(re(t.hang[m]),d,p,y,E,0)):[],Ae=t.moverMesh?re(t.moverMesh):null},Ke=null,Yt=0,ro=t=>{Object.assign(le,t),Te=!0,Ke=null;let e=++Yt,a={world:le.world,seed:le.seed,look:Tt()};Promise.all([Ro(a),Q.ready([...Et(a.world),...Mt])]).then(([r])=>{e===Yt&&(Ke=r)})},Io={island:37,desert:38,alien:38,city:39},ne=.42,K=Math.PI/4-.2,ge=K+.16,i={yaw:K-.9,pitch:.12,vy:0,vp:0,zoom:1,dist:200,ty:24,idle:0,to:{t:0,yaw:K-.9,pitch:.12,end:K}},ae=1,F=1,Ve=!1,Wo={y:52},X=null,ke=null,yt=(t,e,a,r)=>[Math.sin(t)*Math.cos(e)*a,r+Math.sin(e)*a,Math.cos(t)*Math.cos(e)*a],xt=(t,e)=>{let a=_.persp(ne,ae/F,8,900);return _.mul(a,_.look(t,[0,e,0]))},ie=3,We=0,At=.6,Re={above:0,rows:1,below:0},bt="",Oo=t=>{let{above:e,rows:a,below:r}=Re,d=e+a+r,p=t.slice();for(let y=0;y<4;y++)p[y*4+1]=t[y*4+1]*a/d+t[y*4+3]*(r-e)/d;return p},ut=t=>{let e=to(),{full:a,seen:r}=e,d=[innerWidth,r,a,devicePixelRatio].join();if(!t&&d===bt)return;bt=d,ae=innerWidth,F=r,Ve=ae/F<.8;let p=l.D,y=X&&{...X,dist:i.dist,ty:i.ty},E=Math.max(1,devicePixelRatio||1),m=se(.7,1.3,ae/F),T=P(.78,.88,m);ie=e.px;let{w:z,h:A}=e;Re=e.view;let G=Re.above+A+Re.below;Q.size(z,G),Pe.style.width=z*ie+"px",Pe.style.height=G*ie+"px",Pe.style.top=-Re.above*ie+"px";let B=48/F,N=P(27,36,m),V=-1+B*(p.low<-10?.55:1),$=Io[l.world],U=120,H=14,ce=34*T*2*ie,he=P(F*.07,ie*8,m),Z=1-2*(he+ce+P(F*.08,4,m))/F;for(let n=0;n<80;n++){let w=xt(yt(K,p.pitch,U,H),H),R=[[-N,0],[N,0]].map(([s,M])=>_.pt(w,[(M+s)*Gt,0,(M-s)*Gt])),S=p.sea?22:24,L=_.pt(w,[S,p.low,S]),D=_.pt(w,[0,$,0]);H+=((L[1]+D[1])/2-(V+Z)/2)*9;let o=Math.max((D[1]-L[1])/(Z-V),Math.max(...R.map(s=>Math.abs(s[0])))/.98);U*=P(1,o,.5)}let v=xt(yt(K,p.pitch,U,H),H),I=1-2*(he+ce/2)/F,g=10,W=90;for(let n=0;n<30;n++){let w=(g+W)/2;_.pt(v,[0,w,0])[1]<I?g=w:W=w}Wo={y:g,aim:I};let j=n=>2*_.pt(v,n)[3]*Math.tan(ne/2)/F*ie,J=j([0,g,0]),ee=2*J*T,fe=24*ee+(pt+7)*2*J,ye=(n,w)=>[Math.cos(ge)*n,w,-Math.sin(ge)*n];X={ns:J,hc:ee,hp:ye(-fe/2+12*ee,g-1.5*ee),np:ye(fe/2-pt*J,g),ic:l.marks.map(n=>j([n.x+.5,n.y+n.h+4,n.z+.5]))};let de=n=>_.pt(v,n)[1],Le=de([0,$,0]),Ee=I-ce/F,u=Math.min(.8,Math.max(.6,90*ie/(ae/2))),h={island:Ve?[.74,I-64*ie/F,13]:[u,.83,15],desert:Ve||ae/F<1.15?[.08,P(Le,Ee,.08),15]:[-.41,de([0,8,0]),19],alien:Ve?[.42,P(Le,Ee,.55),26]:[-.66,.2,34]}[l.world];if(h){let n=U+330,w=Math.tan(ne/2);X.orb={x:Math.atan(h[0]*w*ae/F),y:Math.atan(h[1]*w),z:n,r:h[2],s:2*w*n/F*ie*h[2]/(l.world==="alien"?14.5:5.2)}}ke=t===!0&&y?{t:We,was:y,now:{...X,dist:U,ty:H}}:null,ke?Object.assign(X,{hp:y.hp,np:y.np,hc:y.hc,ns:y.ns}):(i.dist=U,i.ty=H);let f=p.specks?.(l.look);if(l.vox&&(f?.[0]===6||f?.[0]===1)){let n=f[0]===1,w=U/At,R=w*Math.tan(ne/2)*1.15,S=w*Math.sin(Math.atan(Math.tan(ne/2)*ae/F))*1.2+R*.42,L={R:Math.max(90,S),top:H+R*(1+2*Re.above/A)+12,low:H-R*(1+2*Re.below/A)-12};if(!l.span||["R","top","low"].some(D=>Math.abs(l.span[D]-L[D])>6)){l.span=L;let D=Math.min(2400,Math.round(n?f[1]/8e3*L.R*2*L.top:f[1]/39e3*L.R*2*(L.top-L.low)));l.specks={uKind:f[0],n:D,uSz:f[2]},Q.uploadSpecks(Ct(f[0],D,f[3],l.vox,l.seed,p.sea,74,L))}}_e=!0},Ze=Fe(".stage"),me=new Map,gt=0,st=0,je=null,Qe=null,it=!1;Ze.addEventListener("pointerdown",t=>{t.button||(it=t.pointerType!=="mouse",me.set(t.pointerId,[t.clientX,t.clientY]),gt=0,i.vy=i.vp=0,i.to=null)});addEventListener("pointermove",t=>{je=t.pointerType==="mouse"&&!me.size?[t.clientX,t.clientY]:null;let e=me.get(t.pointerId);if(!e)return;let a=t.clientX-e[0],r=t.clientY-e[1];if(e[0]=t.clientX,e[1]=t.clientY,gt+=Math.abs(a)+Math.abs(r),i.idle=0,me.size===2){let[d,p]=[...me.values()],y=Math.hypot(d[0]-p[0],d[1]-p[1]);st&&(i.zoom=pe(i.zoom*y/st,At,3)),st=y;return}i.yaw-=a*.0055,i.pitch=pe(i.pitch+r*.004,...l.D.pit),i.vy=pe(-a*.004,-.035,.035),i.vp=pe(r*.003,-.02,.02),document.body.classList.add("drag")});var so=t=>{me.delete(t.pointerId),st=0,me.size||document.body.classList.remove("drag")};addEventListener("pointerup",so);addEventListener("pointercancel",so);document.documentElement.addEventListener("pointerleave",()=>{je=null});Ze.addEventListener("wheel",t=>{t.preventDefault(),i.zoom=pe(i.zoom*Math.exp(-t.deltaY*.0012),At,3),i.idle=0},{passive:!1});var $e=(t,e)=>{if(!qe||O<.8||Te)return null;let{eye:a,f:r,r:d,u:p,boxes:y,icons:E}=qe,m=Math.tan(ne/2),T=(t/ae*2-1)*m*ae/F,z=(1-e/F*2)*m,A=[0,1,2].map(v=>r[v]+d[v]*T+p[v]*z),G=1e9,B=null;for(let v of y){let I=0,g=G;for(let W=0;W<3;W++){let j=(v.lo[W]-a[W])/A[W],J=(v.hi[W]-a[W])/A[W];I=Math.max(I,Math.min(j,J)),g=Math.min(g,Math.max(j,J))}I<g&&(G=I,B=v.hit)}for(let v of E)Math.abs(t-v.x)<v.w&&Math.abs(e-v.y)<v.h&&v.d<G&&(G=v.d,B=v.hit);let N=l.vox,V=[N.ox,N.oy,N.oz],$=[N.nx,N.ny,N.nz],U=0,H=G;for(let v=0;v<3;v++){let I=(V[v]-a[v])/A[v],g=(V[v]+$[v]-a[v])/A[v];U=Math.max(U,Math.min(I,g)),H=Math.min(H,Math.max(I,g))}if(U>=H)return B;let ce=[0,1,2].map(v=>pe(Math.floor(a[v]+A[v]*(U+1e-4)),V[v],V[v]+$[v]-1)),he=A.map(Math.sign),Z=[0,1,2].map(v=>(ce[v]+(he[v]>0?1:0)-a[v])/A[v]);for(let v=U;v<H;){let I=N.at(...ce);if(I<0)break;if(N.c[I])return N.id[I]?Ne[N.id[I]-1]:null;let g=Z[0]<Z[1]?Z[0]<Z[2]?0:2:Z[1]<Z[2]?1:2;v=Z[g],ce[g]+=he[g],Z[g]+=1/Math.abs(A[g])}return B},qe=null,qo=(t,e,a)=>{let r=$e(t,e);if(r&&r!=="name")return r;for(let d=0;d<8;d++){let p=$e(t+Math.cos(d*.785)*a,e+Math.sin(d*.785)*a);if(p?.el)return p}return null},io=(t,e)=>Qe?.el&&qe&&O>=.8&&!Te&&qe.icons.some(a=>a.hit===Qe&&Math.abs(t-a.x)<a.w&&Math.abs(e-a.y)<a.h)?Qe:null,Xo=()=>{let t=je&&!me.size?$e(...je)||io(...je):null;if(t!==Qe){Qe=t;for(let e of dt)e.el.style.pointerEvents=e===t?"auto":"none",e.point=e===t,ht(e);Ze.style.cursor=t&&t!=="name"?"pointer":""}},Go=t=>{let e=!t||t.arm||t===ue;for(let a of dt){let r=a===t&&!e;!!a.arm!==r&&(a.arm=r,ht(a))}return!e&&t.spin<=0&&(t.spin=1),_e=!0,e};Ze.addEventListener("click",t=>{if(gt>6){t.preventDefault(),t.stopPropagation();return}if(!t.detail)return;let e=t.target.closest(".hit"),a=it?qo(t.clientX,t.clientY,12):$e(t.clientX,t.clientY)||io(t.clientX,t.clientY);!it&&a?.el&&a.el===e||(t.preventDefault(),t.stopPropagation(),!(it&&!Go(a?.el?a:null))&&(a==="head"?Ce<=0&&(Ce=1):a?.el?.click()))},!0);Ze.addEventListener("dblclick",()=>{i.zoom=1});addEventListener("keydown",t=>{let e={ArrowLeft:[-.05,0],ArrowRight:[.05,0],ArrowUp:[0,.03],ArrowDown:[0,-.03]}[t.key];e&&(i.to=null,i.vy=e[0],i.vp=e[1],i.idle=0,t.preventDefault())});var ht=t=>{t.over=t.point||t.foc||t.arm};for(let t of dt)t.el.style.pointerEvents="none",t.el.addEventListener("click",()=>{t.spin<=0&&(t.spin=1)}),t.el.addEventListener("focus",()=>{t.foc=t.el.matches(":focus-visible"),ht(t)}),t.el.addEventListener("blur",()=>{t.foc=!1,ht(t)});var lo=1.1,Ho=(t,e)=>l.marks[t.i].y+l.marks[t.i].h+5.2+(t.h/2*1.25+5+t.label.h/2*lo)*e,co=t=>{let e=ve.signs[t];return{mesh:re(e),w:e.nx,h:e.ny,text:t}};for(let t of Ne)t.label=co(t.label);var q=Ne[3],Kt=Object.fromEntries([["ok","Copied!"],["no","Failed"]].map(([t,e])=>[t,co(e)]));q.tag=0;var fo=t=>{q.said=t,t&&(q.sign=Kt[t],q.left=2.6,q.hush=4,q.tip=0),Fe("#status").textContent=t?Kt[t].text:"",_e=!0};q.el.addEventListener("click",async()=>{let t=Fe("h1").textContent.toLowerCase().replace(/[^a-z]/g,"")+"@gmail.com",e=!0;try{await navigator.clipboard.writeText(t)}catch{let a=Object.assign(document.createElement("textarea"),{value:t,readOnly:!0}),r=document.activeElement;a.style.cssText="position:fixed;opacity:0",document.body.append(a),a.select();try{e=document.execCommand("copy")}catch{e=!1}a.remove(),r?.focus?.({preventScroll:!0})}fo(e?"ok":"no")});var Vo={island:"Island",desert:"Ruins",alien:"Alien world",city:"City"};ue.el.addEventListener("click",()=>{let t=r=>r[Math.floor(Math.random()*r.length)],e,a;do e=t(Object.keys(Se)),a=t(Se[e].looks)[0];while(e===le.world&&a===Tt());oo[e]=a,ro({world:e,seed:1+Math.floor(Math.random()*99999)}),Fe("#status").textContent=`${Vo[e]}, ${Se[e].looks.find(([r])=>r===a)[1]}`});var Ce=0;addEventListener("hashchange",()=>{let t=location.hash.slice(1);Se[t]&&t!==le.world&&ro({world:t})});addEventListener("resize",()=>ut());var wt=0,Y=0,jt=-1,nt=0,Qt=null,we=null,$t=0,Zt=(t,e)=>{if(t.hov=P(t.hov,t.over?1:0,1-Math.exp(-e*10)),t.tip=P(t.tip,t.over&&!t.hush?1:0,1-Math.exp(-e*14)),t.spin=Math.max(0,t.spin-e),t.over&&!t.said&&!t.arm)t.a+=e*1.3;else{let a=Math.round(t.a/De)*De;t.a=Math.abs(t.a-a)<.01?0:P(t.a,a,1-Math.exp(-e*5))}},Jt="",Yo=t=>{let e=`rgb(${t.map(Math.round)})`;e!==Jt&&(Jt=e,document.documentElement.style.backgroundColor=e,Fe("meta[name=theme-color]").content=e)},vt=.315,uo=t=>{requestAnimationFrame(uo),ho(t)},ho=t=>{let e=Math.min(.05,(t-wt)/1e3||.016);if(wt=t,We+=e,Y=Math.floor(We*10)/10,document.hidden)return;if(Te){if(O=Math.max(0,O-e*1.9),O===0&&Ke){Te=!1;let o=l.D.pitch,s=l.world;we=Qt,Vt(Ke),Ke=null,$t=s!==l.world?1:0,me.size||(i.to={t:We,yaw:i.yaw,pitch:i.pitch,end:i.yaw,up:pe(i.pitch+l.D.pitch-o,...l.D.pit),len:1}),ut(!0)}}else O=Math.min(l.stub?Lo:1,O+e*.62);l.stub&&lt&&Mt.every(Q.done)&&(Vt(lt),lt=null,bt="",ut(),performance.mark("site: world in"),Q.want(["main","sky","mainCity","skyCity"]),setTimeout(go,500));let a=_o(ko[l.world],l.world,l.look),r=we?se(0,.45,O):1;if(we){let o=a;a={A:oe(we.A,o.A,r),B:oe(we.B,o.B,r),C:oe(we.C,o.C,r),L:P(we.L,o.L,r),W:P(we.W,o.W,r)},r===1&&!Te&&(we=null)}Qt=a,Yo(a.A);let d=1-a.L;if(ke){let o=se(0,1,We-ke.t),{was:s,now:M}=ke;for(let x of["dist","ty"])i[x]=P(s[x],M[x],o);for(let x of["hc","ns"])X[x]=P(s[x],M[x],o);for(let x of["hp","np"])X[x]=oe(s[x],M[x],o);o===1&&(ke=null)}if(!me.size){i.idle+=e,i.yaw+=i.vy*e*60,i.pitch=pe(i.pitch+i.vp*e*60,...l.D.pit);let o=Math.exp(-e*4.5);if(i.vy*=o,i.vp*=o,i.to){let s=se(0,i.to.len||2.2,We-i.to.t);i.yaw=P(i.to.yaw,i.to.end,s),i.pitch=P(i.to.pitch,i.to.up??l.D.pitch,s),s===1&&(i.to=null)}}if(Xo(),O===1&&!Te&&!me.size&&!i.to&&!ke&&Math.abs(i.vy)+Math.abs(i.vp)<1e-4&&Ce<=0&&q.tag<.01&&!q.hush&&dt.every(o=>!o.over&&!o.said&&o.hov<.01&&o.tip<.01&&!o.a&&o.spin<=0)&&!_e&&Y===jt)return;jt=Y,_e=!1;let y=i.dist/i.zoom,E=P(i.ty,12,pe((i.zoom-1)/2,0,1)*.5),m=yt(i.yaw,i.pitch,y,E),T=xt(m,E),[z,A,G]=Po[l.world],B=Math.hypot(z,A,G),N=[(Math.cos(K)*z+Math.sin(K)*G)/B,A/B,(Math.cos(K)*G-Math.sin(K)*z)/B],V=Ht(oe(a.B,a.A,.4)),$=Ht(a.C),U=oe([.28,.38,.62],oe([.92,.86,.74],[1.05,.62,.34],l.world==="desert"?Math.max(.12,a.W):a.W),a.L),H=V.map((o,s)=>o*.22+P([.3,.33,.5][s],[.27,.27,.28][s],a.L)),ce=$.map((o,s)=>o*.12+P([.2,.22,.36][s],.3,a.L)),he=[0,8,0],Z=he.map((o,s)=>o+N[s]*130),v=_.mul(_.ortho(58,10,260),_.look(Z,he)),I={uVP:Oo(T),uSM:v,uT:Y,uIn:O,uNight:d,uSun:N,uSunC:U,uSkyC:H,uGndC:ce,uHaze:$,uEye:m,...l.P?{uNeon:Fo(l.look)}:{}},g=l.mesh?[{mesh:l.mesh,m:_.trs([0,0,0]),world:1,fill:.55*se(0,-.35,i.pitch)}]:[],W=1-(1-O)**3,j=null;if(X.orb){let{x:o,y:s,z:M}=X.orb,x=((i.yaw-K+Math.PI)%De+De)%De-Math.PI,c=vt*x+(1-vt)*Math.PI*(x/Math.PI)**3,b=o+c,k=s+vt*(i.pitch-l.D.pitch);if(Math.abs(b)<1.2){let C=_.look(m,[0,E,0]),te=Math.tan(b)*M,be=Math.tan(k)*M;j={off:c,p:[0,1,2].map(xe=>m[xe]-C[xe*4+2]*M+C[xe*4]*te+C[xe*4+1]*be)}}}let J=se(.4,1,O);if(J>.02)for(let o of Ye){if(o===Ye[2]&&!Ve)continue;let s=K+Math.PI+o.a+Math.sin(Y*.03+o.p)*.22;g.push({mesh:o.mesh,m:_.trs([Math.sin(s)*o.rad,o.y,Math.cos(s)*o.rad],s+Y*o.spin*2,o.s*J,Y*o.spin),fill:.3})}if(Ae&&O>.6){let o=se(.6,1,O);if(l.mover==="boat"){let s=Y*.05+le.seed,M=b=>{let k=29/(Math.abs(Math.cos(b))**6+Math.abs(Math.sin(b))**6)**.16666666666666666;return[Math.cos(b)*k,Math.sin(b)*k]},x=M(s),c=M(s+.04);g.push({mesh:Ae,m:_.trs([x[0],1.4+Math.round(Math.sin(Y*1.3)*2)*.2,x[1]],-Math.atan2(c[1]-x[1],c[0]-x[0]),o*.9,0,0)})}else if(l.mover==="felucca"){let s=(Y*.022+.35)%1,M=s*256,x=Math.min(255,M|0),c=M-x,b=P(l.path[x*2],l.path[x*2+2],c),k=P(l.path[x*2+1],l.path[x*2+3],c);g.push({mesh:Ae,m:_.trs([b,1.4,k],-Math.PI/4,o*.8*se(.06,.16,s)*se(.94,.84,s))})}else if(l.mover==="cars")for(let s=0;s<4;s++){let M=s&1?-1:1,x=M*Y*(.1+s*.015)+s*1.7+le.seed,c=C=>{let te=[31,33,30,34][s]/(Math.abs(Math.cos(C))**5+Math.abs(Math.sin(C))**5)**.2;return[Math.cos(C)*te,Math.sin(C)*te]},b=c(x),k=c(x+.04*M);g.push({mesh:Ae,m:_.trs([b[0],[9,14,4,18][s],b[1]],-Math.atan2(k[1]-b[1],k[0]-b[0]),o*.75)})}else{let s=Y*.16+3,M=[Math.cos(s)*25,21+Math.round(Math.sin(Y*.7)*2)/2,Math.sin(s)*25];g.push({mesh:Ae,m:_.trs(M,Y*.8,o*.8)})}}j&&g.push({mesh:l.world==="alien"?Bo:l.world==="desert"?zo:No,m:_.trs(j.p,i.yaw-j.off+(l.world==="alien"?Y*.03-K:0),X.orb.s*W,0),shadow:!1,fill:.25,flat:l.world==="alien"?0:1,line:l.world==="alien",grad:l.world==="desert"?[j.p[1],X.orb.s*W*5.2]:null}),Ce=Math.max(0,Ce-e),nt=Math.max(nt,se(.35,.95,O));let ee=nt,fe=o=>o>0?(1-o**3)*De:0,{hp:ye,np:de,hc:Le,ns:Ee}=X,u=Math.abs(Math.cos(i.yaw-ge)),h=Y%4.3>4.15,f=ge+fe(Ce);ee>.02&&g.push({mesh:h?Do:So,m:_.trs(ye,f,Le*P(.2,1,ee)),fill:.3+.1*d,flat:l.world==="desert"?.7:.5,shadow:!1,rim:d>.55,top:1},{mesh:Co,m:_.trs(de,ge,Ee*P(.2,1,ee)),block:1,top:1,flat:1,line:!1,shadow:!1});let n=[],w=new Float32Array(20),R=o=>{let s=_.pt(T,o);return[(s[0]*.5+.5)*ae,(.5-s[1]*.5)*F,s[3]]},S=O>.8&&!Te;for(let o of Ne){let s=l.marks[o.i],M=se(.55+o.i*.07,.78+o.i*.07,O);Zt(o,e),w.set([s.x+.5,s.y,s.z+.5,o.hov],(o.i+1)*4);let x=[s.x+.5,s.y+s.h+4+o.hov*1.2,s.z+.5],c=X.ic[o.i]*M*(1+o.hov*.25);if(M>.01&&g.push({mesh:o.mesh,m:_.trs(x,K+o.a+fe(o.spin),c),block:1,icon:1,top:1,flat:1,line:!1,shadow:!1}),M>.5){let Be=R(x);n.push({x:Be[0],y:Be[1],d:Be[2],w:(o.w/2*(o.over||o.spin>0?1:Math.abs(Math.cos(i.yaw-K-o.a)))+Nt/2)*c*F/2/Math.tan(ne/2)/Be[2],h:o.h/2*c*F/2/Math.tan(ne/2)/Be[2],hit:o});{let Me=n[n.length-1];Me.w=Math.max(Me.w,16),Me.h=Math.max(Me.h,18)}if(o.over){let Me=n[n.length-1],Rt=4*c*F/2/Math.tan(ne/2)/Be[2];Me.w+=Rt,Me.h+=Rt,Me.d-=3}}let b=R(x),k=R([s.x+.5,s.y,s.z+.5]),C=10*ie*i.zoom,te=b[1]<k[1],be=Math.min(b[1]-C,k[1]),xe=Math.max(k[1],b[1]+C),ze=Math.max(44,24*ie*i.zoom);o.el.style.transform=`translate(${(b[0]+k[0])/2-ze/2}px,${be}px)`,o.el.style.width=ze+"px",o.el.style.height=Math.max(44,xe-be)+"px",o.el.style.zIndex=Math.round(2e3-b[2]),o.el.style.visibility=S?"visible":"hidden"}q.said&&(q.left-=e)<=0&&fo(""),q.hush&&!q.said&&q.tag<.02&&(q.over?q.hush=4:q.hush--),q.tag=P(q.tag,q.said?1:0,1-Math.exp(-e*14));for(let o of Ne){let s=l.marks[o.i],M=X.ic[o.i],x=M*lo*se(.76,.99,O),c=[s.x+.5,Ho(o,M),s.z+.5];if(x<.001)continue;let b=(k,C)=>g.push({mesh:k.mesh,m:_.trs(c,K,x*C),block:1,icon:1,top:1,flat:1,line:!1,shadow:!1});if(o.tip>.02&&b(o.label,o.tip),o.tag>.02&&o.sign){b(o.sign,o.tag);let k=R(c),C=x*F/2/Math.tan(ne/2)/k[2];n.push({x:k[0],y:k[1],d:k[2],w:o.sign.w/2*C*Math.abs(Math.cos(i.yaw-K))+2*C,h:o.sign.h/2*C,hit:null})}}{Zt(ue,e);let o=Ee*P(.2,1,ee),[s,M]=Ue.at,x=[de[0]+Math.cos(ge)*s*o,de[1]+M*o,de[2]-Math.sin(ge)*s*o],c=o*(1+ue.hov*.2),b=R(x),k=c*F/2/Math.tan(ne/2)/b[2],C=Math.max(44,Ue.w*k),te=Math.max(44,Ue.h*k);ee>.02&&g.push({mesh:ue.mesh,m:_.trs(x,ge+ue.a+fe(ue.spin),c),block:1,ghost:P(.65,1,ue.hov),top:1,flat:1,line:!1,shadow:!1}),n.push({x:b[0],y:b[1],d:b[2]-4,w:Math.max(22,(Ue.w/2+1)*k),h:Math.max(22,(Ue.h/2+1)*k),hit:ue}),Object.assign(ue.el.style,{transform:`translate(${b[0]-C/2}px,${b[1]-te/2}px)`,width:C+"px",height:te+"px",zIndex:2001,visibility:nt>.9?"visible":"hidden"})}{let o=R(ye),s=R(de),M=F/2/Math.tan(ne/2);n.push({x:o[0],y:o[1],d:o[2],w:11*Le*M/o[2],h:14*Le*M/o[2],hit:"head"},{x:s[0],y:s[1],d:s[2],w:(et.w/2*u+et.d/2)*Ee*M/s[2],h:et.h/2*Ee*M/s[2],hit:"name"});let x=(b,k,C)=>{let te=Math.hypot(b.m[0],b.m[1],b.m[2]),be=[b.m[12],b.m[13],b.m[14]];return{lo:be.map((xe,ze)=>xe+k[ze]*te),hi:be.map((xe,ze)=>xe+C[ze]*te),hit:null}},c=_.look(m,[0,E,0]);qe={eye:m,name:n[n.length-1],r:[c[0],c[4],c[8]],u:[c[1],c[5],c[9]],f:[-c[2],-c[6],-c[10]],icons:n,boxes:g.flatMap(b=>Ye.some(k=>k.mesh===b.mesh)?[l.world==="alien"?x(b,[-4,-4,-4],[4,4,4]):l.world==="city"?x(b,[-11,-5,-4],[11,4,4]):x(b,[-6,0,-6],[6,4,6])]:b.mesh===Ae?[l.mover==="ufo"?x(b,[-5,-2,-5],[5,3,5]):x(b,[-3,-1,-3],[3,9,3])]:[])}}let L=l.D,D=L.water(l.look);Q.frame({g:I,objs:g,lm:w,view:Re,city:l.world==="city",shadowKey:l.id+":"+Math.round(O*12),bloom:P(0,.6,d),water:l.water&&{mesh:l.water,u:{uW:new Float32Array([...ot(D[0]),...ot(D[1]),...ot(D[2]),...ot(D[3])]),uWave:L.wave,uSea:L.sea?pe((i.zoom*1.7/Math.max(1.7,ae/F))**2,.2,1):0,uWE:L.we}},sky:{uA:a.A.map(o=>o/255),uB:a.B.map(o=>o/255),uC:a.C.map(o=>o/255),uPx:1,uNight:l.world==="city"?0:d,uT:Y,uYaw:-i.yaw*.25,uPit:i.pitch*.25,uStar:1,uTown:l.world==="city"?1:0,uStarC:oe(a.B.map(o=>o/255),l.world==="city"?Je[l.look].far:[1,.97,.88],$t?r:1)},pal:l.pal,specks:O>.8?l.specks:null})},lt=null;l=Uo(le.world,Tt(),le.seed);ut();requestAnimationFrame(t=>{uo(t),performance.mark("site: first frame"),Q.want(Mt),setTimeout(()=>{lt=mt({first:rt}).out,_e=!0})});if(ct){history.scrollRestoration="manual";let t=()=>{scrollY!==ft&&scrollTo({top:ft,left:0,behavior:"instant"})};t();for(let e of["load","pageshow","resize","scroll"])addEventListener(e,t,{passive:!0});document.addEventListener("touchmove",e=>e.preventDefault(),{passive:!1}),addEventListener("wheel",e=>e.preventDefault(),{passive:!1})}Pe.addEventListener("webglcontextlost",t=>t.preventDefault());Pe.addEventListener("webglcontextrestored",()=>location.reload());var Ko=(t=100)=>{let e=i.yaw,a=performance.now();for(let r=0;r<t;r++)_e=!0,i.yaw=e+r*.001,ho(wt+16);return Q.gl.readPixels(0,0,1,1,Q.gl.RGBA,Q.gl.UNSIGNED_BYTE,new Uint8Array(4)),i.yaw=e,_e=!0,(performance.now()-a)/t};window.__world={bench:Ko,icons:()=>qe.icons,mix:ue,head:()=>Ce,calm:()=>O===1&&!Te&&!i.to&&!ke,w:()=>l,links:Ne,orb:()=>X.orb&&[(Math.tan(X.orb.x)/Math.tan(ne/2)*F/ae*.5+.5)*ae,(.5-Math.tan(X.orb.y)/Math.tan(ne/2)*.5)*F,X.orb.r*ie],cam:i,st:le,pick:$e,set:t=>{i.to=null,Object.assign(i,t)}};

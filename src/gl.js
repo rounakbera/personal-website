@@ -27,7 +27,7 @@ vec3 lin(vec3 c){return c*c*(c*.3+.7);}
 vec3 outc(vec3 c){return pow(clamp(c,0.,1.),vec3(1./2.2));}
 `;
 const FRAG = COMMON + `uniform sampler2DShadow uSh;
-float shade(vec3 w,vec3 n){vec4 s=uSM*vec4(w+n*.35,1.);vec3 p=s.xyz*.5+.5;if(p.x<0.||p.y<0.||p.x>1.||p.y>1.||p.z>1.||p.z<0.)return 1.;float a=0.;for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)a+=texture(uSh,vec3(p.xy+vec2(i,j)/2048.,p.z-.0012));return a/9.;}
+float shade(vec3 w,vec3 n){vec4 s=uSM*vec4(w+n*.35,1.);vec3 p=s.xyz*.5+.5;if(p.x<0.||p.y<0.||p.x>1.||p.y>1.||p.z>1.||p.z<0.)return 1.;return texture(uSh,vec3(p.xy,p.z-.0012));}   // one look: the map's own filtering softens the edge
 `;
 const VS = COMMON + `
 layout(location=0) in vec3 aP; layout(location=1) in uvec4 aI; layout(location=2) in vec4 aC; layout(location=3) in vec4 aG;
@@ -44,6 +44,7 @@ const FS = FRAG + `
 in vec3 vC,vG,vW; flat in vec3 vN; in float vA; flat in float vE,vH; flat in int vAn; flat in float vPh; in vec3 vL; flat in vec3 vMn; out vec4 o; uniform vec3 uNeon[4];   // a scheme's a, b, c and its dark glass
 uniform float uFill,uFlat,uAlpha; uniform vec2 uGrad;   // uGrad: a low sun's middle and radius; it's painted like the sky, in dithered bands
 float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.47;}
+#ifdef TOWN
 // the city's moving lights, cell by cell: they change the colour and how strongly it glows
 void town(inout vec3 c,inout float e){
  vec3 cell=floor(vL-vMn*.5+.01),cream=vec3(.918,.831,.667),glass=lin(uNeon[3]); float u=abs(vMn.x)>.5?cell.z:cell.x,y=cell.y,id=floor(vPh*255.+.5);
@@ -59,13 +60,18 @@ void town(inout vec3 c,inout float e){
  else if(vAn==11){float r=floor(id/9.)-3.5,x=id-floor(id/9.)*9.-4.,k=floor(uT*.45),look=floor(h21(vec2(k,9.))*3.)-1.,q=fract(uT*.23),lid=q<.03||q>.97?0.:q<.05||q>.95?.5:1.,m=3.6*lid*(1.-x*x/23.);
   bool in1=abs(r)<m,rim=in1&&!(abs(r)<m-1.)||(lid<.1&&abs(r+.5)<.6&&abs(x)<4.5); c=rim?glass:in1?(abs(x-look)<1.5&&abs(r)<1.6?glass:lin(vec3(1.))):lin(uNeon[1]); if(c==glass)e=0.;}
 }
+#endif
 void main(){
  if(uGrad.y>0.){float q=clamp((vW.y-uGrad.x)/uGrad.y*.5+.5,0.,1.);q=clamp(floor(q*7.+b4(gl_FragCoord.xy)+.5)/7.,0.,1.);
   vec3 a=vec3(.8,.2,.2),b=vec3(.969,.463,.133),d=vec3(.996,.8,.33);o=vec4(q<.5?mix(a,b,q*2.):mix(b,d,q*2.-1.),.15);return;}
  vec3 n=normalize(vN),c=lin(vC); float nl=max(dot(n,uSun),0.); float s=nl>0.?shade(vW,n):0.;
  vec3 l=mix(uGndC,uSkyC,n.y*.5+.5)*(.35+.65*vA)*vA+uSunC*nl*s;
  vec3 v=normalize(uEye-vW); l+=uFill*(.25+.75*max(dot(n,normalize(v+vec3(0,.5,0))),0.));
- float e=vE; if(vAn==1)e*=uNight; else if(vAn==2)e*=step(.45,fract(uT*(.35+vPh*.5)+vPh*7.)); else if(vAn==3){float q=fract(vPh*3.-uT*.28);e*=pow(q,9.)*1.0+.10;} else if(vAn>4)town(c,e);
+ float e=vE; if(vAn==1)e*=uNight; else if(vAn==2)e*=step(.45,fract(uT*(.35+vPh*.5)+vPh*7.)); else if(vAn==3){float q=fract(vPh*3.-uT*.28);e*=pow(q,9.)*1.0+.10;} 
+#ifdef TOWN
+ else if(vAn>4)town(c,e);
+#endif
+
  vec3 g=vG*vG*1.9*(vAn==1?1.:1.)*(.3+.7*uNight);
  vec3 r=c*(l+g)*(1.-min(e,1.)*.85)+c*e*(.75+.3*uNight)+ (vAn==3?vec3(1.,.9,.6)*pow(e,4.)*.6:vec3(0.));
  r+=c*vH*.3; r=mix(r,c*1.15,uFlat);
@@ -124,7 +130,9 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
  float st=step(1.-.2*uStar,r)*step(abs(l.x-q.x)+abs(l.y-q.y),.5);
  c=mix(c,uStarC,st*max(0.,uNight*1.3-.3)*(.35+.65*h(k+5.)));
  // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps, their feet lost in the glow
- if(uTown>.5)for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor((uPit-.075)*sp*.8));
+ 
+#ifdef TOWN
+ for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor((uPit-.075)*sp*.8));
   float best=0.,win=0.,red=0.;
   for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id=floor(X/w),lx=X-id*w,r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),cl=.5+.5*sin(id*w*.021+f*2.1)*sin(id*w*.0083+f*4.7+1.);
    float top=floor(uR.y*(mix(.25,.05,n)+cl*mix(.19,.11,n)+r1*r1*r1*mix(.2,.26,n))),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
@@ -135,6 +143,7 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
    if(max(b,mast)>.5){best=1.;win=lit;red=mast*(1.-b)*step(top+4.+floor(r2*9.),p.y);}}
   float up=clamp(p.y/(uR.y*mix(.34,.26,n)),0.,1.);vec3 tone=mix(mix(uB,uC,.5),mix(uA,uB,.25),pow(n,.7));
   c=mix(c,tone,best*(.12+.88*up)*mix(.6,.92,n));c=mix(c,uStarC,win*up*mix(.22,.5,n));c=mix(c,vec3(.8,.2,.25),red*step(1.5,f)*.7*step(.45,fract(uT*.35+best*f*.23+floor(p.x/w)*.37)));}
+#endif
  o=vec4(c,0.);}`;
 // specks: one cube per instance, moved entirely in the shader
 const VP = COMMON + `
@@ -158,20 +167,24 @@ precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec
 float bay(vec2 p){int x=int(p.x)&1,y=int(p.y)&1;return x==y?(x==0?.1:.6):(x==0?.85:.35);}
 float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*900./(908.-d*892.);}
 void main(){vec2 u=gl_FragCoord.xy*uD;
+#ifdef BLOOM
  if(uMode<.5){vec3 c=texture(uX,u).rgb;float m=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b));o=vec4(c*smoothstep(.72,1.,m)*(.25+.75*smoothstep(.1,.5,m-n)),1.);}
  else if(uMode<2.5){vec2 d=uMode<1.5?vec2(uD.x,0.):vec2(0.,uD.y);vec3 c=vec3(0.);float w=0.;for(int i=-7;i<=7;i++){float k=exp(-float(i*i)/18.);c+=texture(uX,u+d*float(i)).rgb*k;w+=k;}o=vec4(c/w,1.);}
- else {vec4 s=texture(uX,u);
+#else
+ {vec4 s=texture(uX,u);
   if(abs(s.a-.55)>.03){float k=9.;for(int i=0;i<4;i++){vec2 q=u+vec2(i==0?uD.x:i==1?-uD.x:0.,i==2?uD.y:i==3?-uD.y:0.);if(abs(texture(uX,q).a-.55)<.03)k=min(k,z(q)-z(u));}if(k<0.){o=vec4(uPal[0],1.);return;}}   // lettering wears a dark line outside its edge
   if(abs(s.a-.5)>.02){float a=0.,b=0.,d0=z(u);for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){int m=abs(i)+abs(j);if(m==0||m>2)continue;vec2 q=u+uD*vec2(i,j);if(abs(texture(uX,q).a-.5)<.02&&z(q)<d0){if(m==1)a=1.;else b=1.;}}if(a+b>0.){o=vec4(a>0.?uPal[6]:uPal[0],1.);return;}}   // icons wear a white one, with a dark one round that
  vec3 gw=texture(uB,u).rgb*uAmt;if(abs(s.a-.15)<.02){o=vec4(s.rgb,1.);return;}if(s.a<.2){float q=max(gw.r,max(gw.g,gw.b));o=vec4(s.rgb+(q>.02?gw/q*floor(q*9.+bay(gl_FragCoord.xy))/9.:vec3(0.)),1.);return;}vec3 c=s.rgb+gw*.5;
   if(s.a>.6){float d=z(u),m=0.;m=max(m,z(u+vec2(uD.x,0.))-d);m=max(m,z(u-vec2(uD.x,0.))-d);m=max(m,z(u+vec2(0.,uD.y))-d);m=max(m,z(u-vec2(0.,uD.y))-d);if(m>uLine)c=s.a<.8?vec3(.35,.41,.53):c*.52;}
   vec3 b=c;float bd=9.;for(int i=0;i<33;i++){vec3 e=uPal[i]-c;float rm=(uPal[i].r+c.r)*.5;float k=(2.+rm)*e.r*e.r+4.*e.g*e.g+(3.-rm)*e.b*e.b;if(k<bd){bd=k;b=uPal[i];}}
-  o=vec4(b,1.);}}`;
+  o=vec4(b,1.);}
+#endif
+}`;
 export const PALETTE = ['#181425', '#262b44', '#3a4466', '#5a6988', '#8b9bb4', '#c0cbdc', '#ffffff', '#3e2731', '#733e39', '#8f5748', '#b86f50', '#c28569', '#d9a07c', '#ead4aa', '#e4a672', '#be4a2f', '#a8534a', '#f77622', '#feae34', '#fee761', '#a22633', '#e43b44', '#f6757a', '#68386c', '#b55088', '#193c3e', '#265c42', '#3e8948', '#63c74d', '#124e89', '#0099db', '#2ce8f5', '#e3c172'];   // the last is the glasses' gold
 
 
 export function Renderer(cv) {
-  const gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' }); if (!gl) throw Error('WebGL2 needed');
+  const gl = cv.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false });   // the canvas only takes the finished picture: everything is drawn off it first. Default power: a laptop needn't wake its big graphics chip for this if (!gl) throw Error('WebGL2 needed');
   // shaders are only started here: the browser compiles them in the background (KHR_parallel_shader_compile) while the page builds
   // its models, and ready() resolves once they're done. Asking for a result before then would make it wait
   const PAR = gl.getExtension('KHR_parallel_shader_compile');
@@ -184,14 +197,17 @@ export function Renderer(cv) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getAttachedShaders(p).map((o) => gl.getShaderInfoLog(o)).join('\n') + gl.getProgramInfoLog(p));
     for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = { l: gl.getUniformLocation(p, a.name), t: a.type }; }
   };
-  const ready = () => new Promise((ok, no) => { const all = Object.values(P), check = () => { if (PAR && !all.every((q) => gl.getProgramParameter(q.p, PAR.COMPLETION_STATUS_KHR))) return setTimeout(check, 2); try { all.forEach(finish); ok(); } catch (e) { no(e); } }; check(); });
+  // the programs, made only when asked for: the city has its own versions of the world and sky shaders, with its moving lights and
+  // far towers, so every other world compiles less. want() starts them, done() says whether one can be used yet without waiting
+  const def = (s, d) => s.replace('\n', `\n#define ${d}\n`), SRC = { main: [VS, FS], mainCity: [VS, def(FS, 'TOWN')], sh: [VSH, FSH], water: [VW, FW], sky: [VS2, FSKY], skyCity: [VS2, def(FSKY, 'TOWN')], speck: [VP, FP], post: [VS2, FBR], bloom: [VS2, def(FBR, 'BLOOM')] };
+  const P = {}, want = (names) => { let n = 0; for (const k of names) if (!P[k]) { P[k] = prog(...SRC[k]); n++; } if (n) gl.flush(); };   // flush: send them now, not when the page's script next pauses
+  const done = (k) => { const q = P[k]; if (!q) return false; if (q.ok) return true; if (PAR && !gl.getProgramParameter(q.p, PAR.COMPLETION_STATUS_KHR)) return false; finish(q); return (q.ok = true); };
+  const ready = (names) => { want(names); return new Promise((ok, no) => { const check = () => { try { if (names.every(done)) return ok(); } catch (e) { return no(e); } setTimeout(check, 2); }; check(); }); };
   const use = (P, vals) => {
     gl.useProgram(P.p);
     for (const k in vals) { const a = P.u[k]; if (!a) continue; const v = vals[k];
       if (a.t === gl.FLOAT_MAT4) gl.uniformMatrix4fv(a.l, false, v); else if (a.t === gl.FLOAT_VEC4) gl.uniform4fv(a.l, v); else if (a.t === gl.FLOAT_VEC3) gl.uniform3fv(a.l, v); else if (a.t === gl.FLOAT_VEC2) gl.uniform2fv(a.l, v); else if (a.t === gl.FLOAT) gl.uniform1f(a.l, v); else gl.uniform1i(a.l, v); }
   };
-  const P = { main: prog(VS, FS), sh: prog(VSH, FSH), water: prog(VW, FW), sky: prog(VS2, FSKY), speck: prog(VP, FP), post: prog(VS2, FBR) };
-  gl.flush();   // send them now: otherwise they wait in the queue until the page's script pauses, after the models are built
   const palOf = (swap = {}) => new Float32Array(PALETTE.flatMap((h) => hex(swap[h] || h).map((v) => v / 255))), PAL = palOf();
   const R = 2048, shT = gl.createTexture(), shF = gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D, shT); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, R, R);
@@ -242,30 +258,31 @@ export function Renderer(cv) {
     const { g, objs, water, sky, specks } = S;
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true); gl.colorMask(true, true, true, true);
     // what the sun sees: only the land casts shadows, and it only moves while it rises into place, so the map is kept until it does
-    if (S.shadowKey !== shKey) {
+    const city = !!S.city, PM = P[city ? 'mainCity' : 'main'];
+    if (S.shadowKey !== shKey && objs.some((o) => o.world) && done('sh')) {
       shKey = S.shadowKey; gl.bindFramebuffer(gl.FRAMEBUFFER, shF); gl.viewport(0, 0, R, R); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); use(P.sh, g);
       for (const o of objs) if (o.world) { use(P.sh, { uM: o.m, uWorld: 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, sF); gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.depthMask(false); gl.disable(gl.DEPTH_TEST); use(P.sky, { ...sky, uR: [W, S.view.rows], uLow: S.view.below }); gl.bindVertexArray(none); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false); gl.disable(gl.DEPTH_TEST); use(P[city ? 'skyCity' : 'sky'], { ...sky, uR: [W, S.view.rows], uLow: S.view.below }); gl.bindVertexArray(none); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shT);
-    use(P.main, { ...g, uSh: 0, uLm: S.lm });
-    const draw = (o) => { use(P.main, { uM: o.m, uWorld: o.world ? 1 : 0, uFill: o.fill || 0, uFlat: o.flat || 0, uBlock: o.block ? 1 : 0, uGrad: o.grad || [0, 0], uAlpha: o.ghost ? .15 : o.icon ? .5 : o.block ? .55 : o.line === false ? .4 : o.rim ? .7 : 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); };
+    use(PM, { ...g, uSh: 0, uLm: S.lm });
+    const draw = (o) => { use(PM, { uM: o.m, uWorld: o.world ? 1 : 0, uFill: o.fill || 0, uFlat: o.flat || 0, uBlock: o.block ? 1 : 0, uGrad: o.grad || [0, 0], uAlpha: o.ghost ? .15 : o.icon ? .5 : o.block ? .55 : o.line === false ? .4 : o.rim ? .7 : 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); };
     for (const o of objs) if (!o.top) draw(o);
-    if (water && water.mesh.n) {
+    if (water && water.mesh.n && done('water')) {
       use(P.water, { ...g, ...water.u, uSh: 0 }); gl.bindVertexArray(water.mesh.vao); gl.drawElementsInstanced(gl.TRIANGLES, 30, gl.UNSIGNED_SHORT, 0, water.mesh.n);
     }
     // snow and leaves leave no depth, so the portrait, name and icons always cover them; they come after the water, or it would paint them out
-    if (specks) { use(P.speck, { ...g, ...specks }); gl.bindVertexArray(speck); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, specks.n); gl.depthMask(true); use(P.main, {}); }
+    if (specks && done('speck')) { use(P.speck, { ...g, ...specks }); gl.bindVertexArray(speck); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, specks.n); gl.depthMask(true); use(PM, {}); }
     for (const o of objs) if (o.top && !o.ghost) draw(o);
     // see-through things go on last: depth first, so only their nearest faces show, then a thin coat of colour
     for (const o of objs) if (o.ghost) { gl.colorMask(false, false, false, false); draw(o); gl.colorMask(true, true, true, true); gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, o.ghost); gl.blendFuncSeparate(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA, gl.ONE, gl.ZERO); draw(o); gl.disable(gl.BLEND); }
     gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(none);
-    const [a, b] = bl, pass = (f, w, h, t, mode, amt = 1) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); gl.bindTexture(gl.TEXTURE_2D, t); use(P.post, { uX: 0, uD: [1 / w, 1 / h], uMode: mode, uAmt: amt }); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-    pass(a.f, a.w, a.h, tex, 0); pass(b.f, a.w, a.h, a.t, 1); pass(a.f, a.w, a.h, b.t, 2); 
+    const [a, b] = bl, pass = (f, w, h, t, mode, amt = 1) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); gl.bindTexture(gl.TEXTURE_2D, t); use(mode < 3 ? P.bloom : P.post, { uX: 0, uD: [1 / w, 1 / h], uMode: mode, uAmt: amt }); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    const glow = S.bloom > .004 && done('bloom'); if (glow) { pass(a.f, a.w, a.h, tex, 0); pass(b.f, a.w, a.h, a.t, 1); pass(a.f, a.w, a.h, b.t, 2); }   // bloom only shows at night
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, a.t); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, ms); gl.activeTexture(gl.TEXTURE0);
-    use(P.post, { uB: 1, uZ: 2, uLine: 3.2, uPal: S.pal || PAL }); pass(null, W, H, tex, 3, S.bloom); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+    use(P.post, { uB: 1, uZ: 2, uLine: 3.2, uPal: S.pal || PAL }); pass(null, W, H, tex, 3, glow ? S.bloom : 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
   };
-  return { upload, palOf, uploadWater, uploadSpecks, size, frame, ready, gl };
+  return { upload, palOf, uploadWater, uploadSpecks, size, frame, want, ready, done, gl };
 }

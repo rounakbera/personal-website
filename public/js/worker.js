@@ -1,6 +1,1 @@
-// A helper thread for shuffles: builds the next world (js/make.js) while the one on screen sinks away, and hands the arrays back
-// without copying them. main.js starts it once the first world is on screen
-import { makeWorld } from './make.js';
-addEventListener('message', ({ data: { id, job } }) => {
-  try { const { out, moved } = makeWorld(job); postMessage({ id, out }, moved); } catch (e) { postMessage({ id, error: String(e && e.stack || e) }); }
-});
+import{w as s}from"./shared.js";addEventListener("message",({data:{id:t,job:a}})=>{try{let{out:e,moved:o}=s(a);postMessage({id:t,out:e},o)}catch(e){postMessage({id:t,error:String(e&&e.stack||e)})}});
