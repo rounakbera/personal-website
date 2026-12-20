@@ -1,14 +1,8 @@
 // The neon city: part Hong Kong, part New York, part Night City. Blocks packed wall to wall, a canal through the middle, more of it hanging upside down beneath.
 // A scheme is mostly walls: three plain tones t and four faded paints p (pink, green, cream, brick). Neon is kept for signs: a (with a pale a2), b and c. Then the canal's w and the sky.
 import { Model, rng, hash, hash3 } from './vox.js';
+import { CITY } from './styles.js';
 const H = 28, Q = Math.SQRT1_2, WARM = '#feae34', CREAM = '#ead4aa', INK = '#181425', ROAD = '#262b44', STEEL = '#8b9bb4', PALE = '#c0cbdc', LAMP = '#e43b44', WOOD = '#733e39';
-export const CITY = {
-  neon: { label: 'Neon', a: '#e0609c', a2: '#f4a6c4', b: '#6cc8d4', c: '#927ed0', t: ['#5c5888', '#7c78a6', '#3c3a62'], p: ['#b8869e', '#7ca69e', '#ccb698', '#8e5662'], w: ['#26325f', '#3f5086'], sky: [20, 18, 46, 60, 42, 98, 160, 96, 146], far: [1, .78, .8] },
-  amber: { label: 'Amber', a: '#e8944e', a2: '#f6cc98', b: '#68b8ac', c: '#c4604e', t: ['#6c5856', '#8e786e', '#483c40'], p: ['#bc8870', '#8a9c84', '#d2b68e', '#8c4e42'], w: ['#3c3444', '#62505c'], sky: [28, 22, 34, 92, 58, 58, 200, 130, 88], far: [1, .86, .62] },
-  harbor: { label: 'Harbor', a: '#6cc8a6', a2: '#b8e8cc', b: '#ea988c', c: '#deb65e', t: ['#48646f', '#66868e', '#304650'], p: ['#b49a94', '#74a690', '#c8c4a0', '#86605a'], w: ['#1e4a56', '#34707c'], sky: [14, 28, 40, 34, 72, 86, 112, 166, 156], far: [.95, 1, .8] },
-  dusk: { label: 'Dusk', a: '#b088e0', a2: '#dcc4f4', b: '#f0a88e', c: '#7cb0e0', t: ['#5c5e84', '#8284a8', '#404264'], p: ['#b894aa', '#8498b4', '#d2baa8', '#825a6e'], w: ['#343c70', '#5662a2'], sky: [30, 30, 66, 98, 76, 128, 228, 156, 142], far: [1, .88, .78] }
-};
-export const cityPal = (s) => { const P = CITY[s]; return { '#b55088': P.a, '#f6757a': P.a2, '#2ce8f5': P.b, '#63c74d': P.c, '#68386c': P.t[0], '#d9a07c': P.t[1], '#193c3e': P.t[2], '#3e8948': P.p[0], '#e4a672': P.p[1], '#f77622': P.p[2], '#be4a2f': P.p[3], '#124e89': P.w[0], '#265c42': P.w[1] }; };
 
 // floors you can count. look: 0 a ribbon of windows every third floor, 1 tall windows between piers, 2 long strips up a sheer wall. Most panes are dark, some lit
 function tower(m, x0, z0, x1, z1, y0, y1, look, wall, pane, lit, s, p = .45) {

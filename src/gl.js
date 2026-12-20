@@ -81,12 +81,13 @@ const FSH = `#version 300 es
 precision mediump float; void main(){}`;
 // water: every cell is a column whose height steps in half voxels. One small shape (a top and four sides) is drawn once per cell:
 // aT is the shape's corner (across, along, top or bottom, which face), and the cell's own numbers come per instance:
-// aC its corner, width and surface, aM shore distance, distance down the river, sea or not, and across the river, aS where each side ends
+// aC its corner, width and surface, aM shore distance, distance down the river, sea or not, and across the river, aS where each side
+// ends and aD which way it faces (only the sides the cell has: the shape's side n is the cell's nth)
 const VW = COMMON + `
-layout(location=0) in vec4 aT; layout(location=1) in vec4 aC; layout(location=2) in vec4 aM; layout(location=3) in vec4 aS;
+layout(location=0) in vec4 aT0; layout(location=1) in vec4 aC; layout(location=2) in vec4 aM; layout(location=3) in vec4 aS; layout(location=4) in vec4 aD;
 uniform float uWave,uSea; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
 void main(){
- int ni=int(aT.w); float bot=ni==0?aS.x:ni==1?aS.y:ni==4?aS.z:aS.w; if(ni!=2&&bot>9000.){gl_Position=vec4(2.,2.,2.,1.);return;}   // a side this cell doesn't have
+ vec4 aT=aT0; int ni=int(aT.w); float bot=0.; if(ni>=10){int j=ni-10; bot=aS[j]; ni=int(aD[j]); float t=aT.x; aT.xy=ni==0?vec2(1,t):ni==1?vec2(0,t):ni==4?vec2(t,1):vec2(t,0); aT.w=float(ni);}
  vec4 aP=vec4(aC.x+aT.x*aC.z,aT.z>.5?aC.w:bot,aC.y+aT.y*aC.z,aT.z); vec2 aQ=aC.xy+aC.z*.5; float aN=aT.w;
  float shore=aM.x,sea=aM.z; float h=0.;
  if(sea>.5){float a=sin(shore*.75+uT*1.1+sin(aQ.x*.11+aQ.y*.07)*1.6);float b=sin(aQ.x*.23+aQ.y*.31-uT*.8);h=(a*.8*smoothstep(0.,3.,shore)*smoothstep(30.,12.,shore)+b*.6)*uWave;}
@@ -166,7 +167,8 @@ void main(){float q=aR.y*6.28,p=fract(uT*aR.x+aR.y*7.),r=fract(aR.y*37.),sz=uSz*
 const FP = COMMON + `flat in vec3 vC;out vec4 o;void main(){o=vec4(outc(vC),.4);}`;   // .4: no outline round anything this small
 // the lit parts of a scene, blurred, for bloom
 const FBR = `#version 300 es
-precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];out vec4 o;
+precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];uniform int uN;out vec4 o;
+const vec2 O[12]=vec2[12](vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1),vec2(2,0),vec2(-2,0),vec2(0,2),vec2(0,-2),vec2(1,1),vec2(1,-1),vec2(-1,1),vec2(-1,-1));   // the icons' outline: one pixel out, then two
 float bay(vec2 p){int x=int(p.x)&1,y=int(p.y)&1;return x==y?(x==0?.1:.6):(x==0?.85:.35);}
 float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*900./(908.-d*892.);}
 void main(){vec2 u=gl_FragCoord.xy*uD;
@@ -176,10 +178,10 @@ void main(){vec2 u=gl_FragCoord.xy*uD;
 #else
  {vec4 s=texture(uX,u);
   if(abs(s.a-.55)>.03){float k=9.;for(int i=0;i<4;i++){vec2 q=u+vec2(i==0?uD.x:i==1?-uD.x:0.,i==2?uD.y:i==3?-uD.y:0.);if(abs(texture(uX,q).a-.55)<.03)k=min(k,z(q)-z(u));}if(k<0.){o=vec4(uPal[0],1.);return;}}   // lettering wears a dark line outside its edge
-  if(abs(s.a-.5)>.02){float a=0.,b=0.,d0=z(u);for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){int m=abs(i)+abs(j);if(m==0||m>2)continue;vec2 q=u+uD*vec2(i,j);if(abs(texture(uX,q).a-.5)<.02&&z(q)<d0){if(m==1)a=1.;else b=1.;}}if(a+b>0.){o=vec4(a>0.?uPal[6]:uPal[0],1.);return;}}   // icons wear a white one, with a dark one round that
+  if(abs(s.a-.5)>.02){float a=0.,b=0.,d0=z(u);for(int i=0;i<12;i++){vec2 q=u+uD*O[i];if(abs(texture(uX,q).a-.5)<.02&&z(q)<d0){if(i<4)a=1.;else b=1.;}}if(a+b>0.){o=vec4(a>0.?uPal[6]:uPal[0],1.);return;}}   // icons wear a white one, with a dark one round that
  vec3 gw=texture(uB,u).rgb*uAmt;if(abs(s.a-.15)<.02){o=vec4(s.rgb,1.);return;}if(s.a<.2){float q=max(gw.r,max(gw.g,gw.b));o=vec4(s.rgb+(q>.02?gw/q*floor(q*9.+bay(gl_FragCoord.xy))/9.:vec3(0.)),1.);return;}vec3 c=s.rgb+gw*.5;
   if(s.a>.6){float d=z(u),m=0.;m=max(m,z(u+vec2(uD.x,0.))-d);m=max(m,z(u-vec2(uD.x,0.))-d);m=max(m,z(u+vec2(0.,uD.y))-d);m=max(m,z(u-vec2(0.,uD.y))-d);if(m>uLine)c=s.a<.8?vec3(.35,.41,.53):c*.52;}
-  vec3 b=c;float bd=9.;for(int i=0;i<33;i++){vec3 e=uPal[i]-c;float rm=(uPal[i].r+c.r)*.5;float k=(2.+rm)*e.r*e.r+4.*e.g*e.g+(3.-rm)*e.b*e.b;if(k<bd){bd=k;b=uPal[i];}}
+  vec3 b=c;float bd=9.;for(int i=0;i<uN;i++){vec3 e=uPal[i]-c;float rm=(uPal[i].r+c.r)*.5;float k=(2.+rm)*e.r*e.r+4.*e.g*e.g+(3.-rm)*e.b*e.b;if(k<bd){bd=k;b=uPal[i];}}
   o=vec4(b,1.);}
 #endif
 }`;
@@ -214,7 +216,7 @@ export function Renderer(cv) {
       if (a.t === gl.FLOAT_MAT4) gl.uniformMatrix4fv(a.l, false, v); else if (a.t === gl.FLOAT_VEC4) gl.uniform4fv(a.l, v); else if (a.t === gl.FLOAT_VEC3) gl.uniform3fv(a.l, v); else if (a.t === gl.FLOAT_VEC2) gl.uniform2fv(a.l, v); else if (a.t === gl.FLOAT) gl.uniform1f(a.l, v); else gl.uniform1i(a.l, v); }
   };
   const palOf = (swap = {}) => new Float32Array(PALETTE.flatMap((h) => hex(swap[h] || h).map((v) => v / 255))), PAL = palOf();
-  const R = 2048, shT = gl.createTexture(), shF = gl.createFramebuffer();
+  const R = 512, shT = gl.createTexture(), shF = gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D, shT); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, R, R);
   for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   gl.bindFramebuffer(gl.FRAMEBUFFER, shF); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shT, 0); gl.drawBuffers([gl.NONE]);
@@ -229,17 +231,18 @@ export function Renderer(cv) {
   };
   // the shape every water cell is drawn with: its top, then its sides (+x, -x, +z, -z), as [across, along, top, face]
   const cellShape = gl.createBuffer(), cellIx = gl.createBuffer(); {
-    const s = [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]].map((p) => [...p, 2]), side = (n, f) => [[0, 1], [1, 1], [1, 0], [0, 0]].map(([t, top], k) => [...f(k === 0 || k === 3 ? 0 : 1), top, n]);
-    s.push(...side(0, (a) => [1, a]), ...side(1, (a) => [0, a]), ...side(4, (a) => [a, 1]), ...side(5, (a) => [a, 0]));
+    const s = [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]].map((p) => [...p, 2]);   // the top, then four sides, each the cell's nth (10 + n), along and up
+    for (let n = 0; n < 4; n++) s.push(...[[0, 1], [1, 1], [1, 0], [0, 0]].map(([a, top]) => [a, 0, top, 10 + n]));
     gl.bindBuffer(gl.ARRAY_BUFFER, cellShape); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(s.flat()), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cellIx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 3, 4].flatMap((f) => [0, 1, 2, 0, 2, 3].map((k) => f * 4 + k))), gl.STATIC_DRAW);
   }
-  // v: twelve numbers per cell (packCells() in make.js)
-  const uploadWater = (v) => {
-    const vao = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, cellShape); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cellIx);
-    gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
-    for (let l = 1; l < 4; l++) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 48, (l - 1) * 16); gl.vertexAttribDivisor(l, 1); }
-    gl.bindVertexArray(null); return { vao, n: v.length / 12, free() { gl.deleteVertexArray(vao); gl.deleteBuffer(b); } };
+  // v: sixteen numbers per cell, in groups by how many sides they have (packCells() in world.js); one vertex array per group
+  const uploadWater = ({ v, groups }) => {
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+    const draws = groups.map(([k, first, n]) => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, cellShape); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cellIx);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b); for (let l = 1; l < 5; l++) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 64, first * 64 + (l - 1) * 16); gl.vertexAttribDivisor(l, 1); }
+      return { vao, count: 6 * (k + 1), n }; });
+    gl.bindVertexArray(null); return { draws, n: v.length / 16, free() { draws.forEach((d) => gl.deleteVertexArray(d.vao)); gl.deleteBuffer(b); } };
   };
   let speckB = null; const speck = (() => {
     const v = [], F = [[0, 1], [0, 0], [1, 1], [1, 0], [2, 1], [2, 0]];
@@ -276,7 +279,7 @@ export function Renderer(cv) {
     const draw = (o) => { use(PM, { uM: o.m, uWorld: o.world ? 1 : 0, uFill: o.fill || 0, uFlat: o.flat || 0, uBlock: o.block ? 1 : 0, uGrad: o.grad || [0, 0], uAlpha: o.ghost ? .15 : o.icon ? .5 : o.block ? .55 : o.line === false ? .4 : o.rim ? .7 : 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); };
     for (const o of objs) if (!o.top) draw(o);
     if (water && water.mesh.n && done('water')) {
-      use(P.water, { ...g, ...water.u, uSh: 0 }); gl.bindVertexArray(water.mesh.vao); gl.drawElementsInstanced(gl.TRIANGLES, 30, gl.UNSIGNED_SHORT, 0, water.mesh.n);
+      use(P.water, { ...g, ...water.u, uSh: 0 }); for (const d of water.mesh.draws) { gl.bindVertexArray(d.vao); gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, d.n); }
     }
     // snow and leaves leave no depth, so the portrait, name and icons always cover them; they come after the water, or it would paint them out
     if (specks && done('speck')) { use(P.speck, { ...g, ...specks }); gl.bindVertexArray(speck); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, specks.n); gl.depthMask(true); use(PM, {}); }
@@ -287,7 +290,8 @@ export function Renderer(cv) {
     const [a, b] = bl, pass = (f, w, h, t, mode, amt = 1) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); gl.bindTexture(gl.TEXTURE_2D, t); use(mode < 3 ? P.bloom : P.post, { uX: 0, uD: [1 / w, 1 / h], uMode: mode, uAmt: amt }); gl.drawArrays(gl.TRIANGLES, 0, 3); };
     const glow = S.bloom > .004 && done('bloom'); if (glow) { pass(a.f, a.w, a.h, tex, 0); pass(b.f, a.w, a.h, a.t, 1); pass(a.f, a.w, a.h, b.t, 2); }   // bloom only shows at night
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, a.t); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, ms); gl.activeTexture(gl.TEXTURE0);
-    use(P.post, { uB: 1, uZ: 2, uLine: 3.2, uPal: S.pal || PAL }); pass(null, W, H, tex, 3, glow ? S.bloom : 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+    // uN: the palette's size, a uniform so the search isn't unrolled, which made the pass slower to compile
+    use(P.post, { uB: 1, uZ: 2, uLine: 3.2, uN: 33, uPal: S.pal || PAL }); pass(null, W, H, tex, 3, glow ? S.bloom : 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
   };
   return { upload, palOf, uploadWater, uploadSpecks, size, frame, want, ready, done, gl };
 }

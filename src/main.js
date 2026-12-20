@@ -1,8 +1,7 @@
 import { Model, rng, hash, lerp, mix, clamp, smooth, hex } from './vox.js';
-import { choose, makeWorld, makeFixed } from './make.js';
+import { choose, makeFixed } from './make.js';
 import { Renderer, M4 } from './gl.js';
-import { WORLDS, speckPaths, ruinPal, SEA_PAL, alienPal } from './worlds.js';
-import { CITY, cityPal } from './city.js';
+import { WORLDS, speckPaths, ruinPal, SEA_PAL, alienPal, CITY, cityPal } from './styles.js';
 import { HOUR, sky } from './sky.js';
 import { SHUF, NAME_W, NAME, ICON_D } from './head.js';
 
@@ -29,13 +28,15 @@ const L3 = (c) => c.map((v) => (v / 255) ** 2.2), hx = (h) => hex(h).map((v) => 
 /* ---------- what to show: #world, optionally -seed21 and a style: -winter, -greece, -frost, -dusk (choose() in make.js) ---------- */
 const first = globalThis.__first || { hash: location.hash, seed: 1 + Math.floor(Math.random() * 99999), rnd: [0, 0, 0, 0, 0].map(Math.random) };   // boot.js makes it
 const { st, LOOK } = choose(first.hash, first.seed, first.rnd), look = () => LOOK[st.world];
-// a helper thread builds each next world (js/worker.js); it's started once the first world is on screen, and if it can't be, or
-// fails, the world is built here instead
+// a helper thread builds every world (js/worker.js): boot.js started it on the first one (job 0). If there's none, or it fails, the
+// world is built here instead, with code loaded only then (world.js)
 let helper = null, asked = 0; const waiting = new Map();
-const startHelper = () => { try { helper = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); } catch { return; }
-  helper.onmessage = ({ data }) => { const p = waiting.get(data.id); waiting.delete(data.id); if (data.error) p?.no(Error(data.error)); else p?.ok(data.out); };
-  helper.onerror = (e) => { e.preventDefault(); helper = null; for (const p of waiting.values()) p.no(Error('helper failed')); waiting.clear(); }; };
-const ask = (job) => new Promise((ok, no) => { if (!helper) return no(Error('no helper')); const id = ++asked; waiting.set(id, { ok, no }); helper.postMessage({ id, job }); }).catch(() => makeWorld(job).out);
+const failed = () => { helper = null; for (const p of waiting.values()) p.no(Error('helper failed')); waiting.clear(); };
+const reply = (data) => { const p = waiting.get(data.id); waiting.delete(data.id); if (data.error) p?.no(Error(data.error)); else p?.ok(data.out); };
+const ask = (job, id = ++asked) => new Promise((ok, no) => { if (!helper) return no(Error('no helper')); waiting.set(id, { ok, no }); if (id) helper.postMessage({ id, job }); })
+  .catch(() => import('./world.js').then((m) => m.makeWorld(job).out));
+const B = globalThis.__helper; if (B) { helper = B.helper; helper.onmessage = (e) => reply(e.data); helper.onerror = (e) => { e.preventDefault(); failed(); }; }
+const firstAsk = ask({ first }, B ? 0 : 1); B?.got.forEach(reply); if (B?.got.failed) failed();
 
 // every world keeps the hour that suits it. LIGHT: how its light falls, as [right, up, toward the visitor] in the opening view
 const LIGHT = { island: [.5, .95, .5], desert: [-.75, .62, .5], alien: [-.45, .9, .5], city: [-.35, .9, .5] };
@@ -193,7 +194,7 @@ const frame = (ms) => { requestAnimationFrame(frame); tick(ms); };
 const tick = (ms) => {
   const dt = Math.min(.05, (ms - last) / 1000 || .016); last = ms; real += dt; T = Math.floor(real * 10) / 10; if (document.hidden) return;
   if (leaving) { intro = Math.max(0, intro - dt * 1.9); if (intro === 0 && next) { leaving = false; const old = W.D.pitch, w0 = W.world; S0 = skyNow; build(next); next = null; swap = w0 !== W.world ? 1 : 0; if (!ptr.size) cam.to = { t: real, yaw: cam.yaw, pitch: cam.pitch, end: cam.yaw, up: clamp(cam.pitch + W.D.pitch - old, ...W.D.pit), len: 1 }; fit(true); } } else intro = Math.min(W.stub ? HOLD : 1, intro + dt * .62);
-  if (W.stub && firstWorld && WORLD_PROGS.every(R.done)) { build(firstWorld); firstWorld = null; fitted = ''; fit(); performance.mark('site: world in'); R.want(['main', 'sky', 'mainCity', 'skyCity']); setTimeout(startHelper, 500); }   // the first world is in: get the rest ready for shuffles
+  if (W.stub && firstWorld && WORLD_PROGS.every(R.done)) { build(firstWorld); firstWorld = null; fitted = ''; fit(); performance.mark('site: world in'); R.want(['main', 'sky', 'mainCity', 'skyCity']); }   // the first world is in: get the rest ready for shuffles
   // everything on screen belongs to the world being shown (W) until it has gone; only then does the sky turn into the next one's
   let S = sky(HOUR[W.world], W.world, W.look); const turn = S0 ? smooth(0, .45, intro) : 1; if (S0) { const n = S; S = { A: mix(S0.A, n.A, turn), B: mix(S0.B, n.B, turn), C: mix(S0.C, n.C, turn), L: lerp(S0.L, n.L, turn), W: lerp(S0.W, n.W, turn) }; if (turn === 1 && !leaving) S0 = null; } skyNow = S; tint(S.A); const night = 1 - S.L;
   if (glide) { const e = smooth(0, 1, real - glide.t), { was: a, now: b } = glide; for (const k of ['dist', 'ty']) cam[k] = lerp(a[k], b[k], e); for (const k of ['hc', 'ns']) SKY[k] = lerp(a[k], b[k], e); for (const k of ['hp', 'np']) SKY[k] = mix(a[k], b[k], e); if (e === 1) glide = null; }
@@ -270,7 +271,7 @@ const tick = (ms) => {
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
 let firstWorld = null; W = stub(st.world, look(), st.seed); fit();
-requestAnimationFrame((ms) => { frame(ms); cv.style.visibility = ''; performance.mark('site: first frame'); R.want(WORLD_PROGS); setTimeout(() => { firstWorld = makeWorld({ first }).out; dirty = true; }); });   // the world, once the first frame is out
+requestAnimationFrame((ms) => { frame(ms); cv.style.visibility = ''; performance.mark('site: first frame'); setTimeout(() => R.want(WORLD_PROGS)); firstAsk.then((o) => { firstWorld = o; dirty = true; }); });   // the world, once the first frame is out
 if (BLEED) {   // stay parked: no scrolling by touch or wheel, and any other scroll snaps back
   history.scrollRestoration = 'manual'; const park = () => { if (scrollY !== TB) scrollTo({ top: TB, left: 0, behavior: 'instant' }); };
   park(); for (const e of ['load', 'pageshow', 'resize', 'scroll']) addEventListener(e, park, { passive: true });

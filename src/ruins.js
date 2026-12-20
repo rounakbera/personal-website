@@ -3,12 +3,6 @@
 import { Model, hash, hash3, noise, lerp } from './vox.js';
 const AU = '#feae34', AUL = '#fee761', BLUE = '#124e89', SKY = '#0099db', CLAY = '#b86f50', DARK = '#181425';
 
-export const RUINS = {
-  egypt: { label: 'Egypt', stone: ['#dcc587', '#bb9f62', '#8d7548', '#614f36'], ground: ['#dcc587', '#bb9f62', '#8d7548', '#614f36'], dark: '#453626', bank: '#3e8948', ripple: 1, sky: [[146, 144, 122], [196, 178, 132], [226, 196, 138]], kinds: ['obelisk', 'palm', 'gate', 'king'] },
-  greece: { label: 'Greece', stone: ['#efe9da', '#cdc5b2', '#a0978a', '#6f6a66'], ground: ['#b9b078', '#98955c', '#a58d68', '#6d5c48'], dark: '#4a4038', bank: '#3e8948', sky: [[72, 124, 176], [136, 176, 204], [222, 220, 200]], kinds: ['columns', 'cypress', 'statue', 'amphora'] },
-  maya: { label: 'Maya', stone: ['#b4b59a', '#8f9478', '#6a7060', '#474d46'], ground: ['#5d8a48', '#47703f', '#86694a', '#5a4636'], dark: '#3a3029', bank: '#3e8948', sky: [[86, 124, 122], [140, 168, 146], [206, 208, 166]], kinds: ['head', 'stela', 'ceiba', 'arch'] },
-  babylon: { label: 'Babylon', stone: ['#d3a673', '#b38454', '#875f40', '#5c412f'], ground: ['#d8b98a', '#bf9868', '#946f4c', '#654a36'], dark: '#47342a', bank: '#3e8948', ripple: 1, sky: [[132, 132, 134], [198, 168, 140], [232, 188, 138]], kinds: ['ishtar', 'lamassu', 'palm', 'tower'] }
-};
 
 /* ---------- shared pieces ---------- */
 // a round-looking column: a plus of five, on a square base and under a square capital if it still has one

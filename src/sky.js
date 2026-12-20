@@ -1,7 +1,6 @@
 // The sky's colours: by the hour, with a twist per world. Its own module so build.mjs can work out each style's opening sky (for boot.js)
 import { mix, lerp } from './vox.js';
-import { CITY } from './city.js';
-import { RUINS } from './ruins.js';
+import { CITY, RUINS } from './styles.js';
 
 // every world keeps the hour that suits it
 export const HOUR = { island: 15, desert: 7.4, alien: 11, city: 11 };
