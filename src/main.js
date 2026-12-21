@@ -117,10 +117,12 @@ const fit = (ease) => {
   if (spot) { const z = d + 330, k = Math.tan(FOV / 2); SKY.orb = { x: Math.atan(spot[0] * k * vw / vh), y: Math.atan(spot[1] * k), z, r: spot[2], s: 2 * k * z / vh * px * spot[2] / (W.world === 'alien' ? 14.5 : 5.2) }; }
   // a new world is framed a little differently: the camera and the portrait ease over together, so the portrait stays put on screen
   glide = ease === true && was ? { t: real, was, now: { ...SKY, dist: d, ty } } : null; if (!glide) { cam.dist = d; cam.ty = ty; } else Object.assign(SKY, { hp: was.hp, np: was.np, hc: was.hc, ns: was.ns });
-  // rain and snow fill everything that can be seen with the view zoomed all the way out, so there's more of it, not thicker, on a bigger view
+  // rain and snow fill everything that can be seen with the view zoomed all the way out, so there's more of it, not thicker, on a bigger
+  // view: a disc round the middle, where it stops on the roofs, and over the sea or the city's ground all round it, a box of it that
+  // repeats round the camera (as games do), so it's there right down to the bottom of the screen
   const sp = D.specks?.(W.look); if (W.vox && (sp?.[0] === 6 || sp?.[0] === 1)) { const snow = sp[0] === 1;
-    const far = d / ZOOM0, hh = far * Math.tan(FOV / 2) * 1.15, R0 = far * Math.sin(Math.atan(Math.tan(FOV / 2) * vw / vh)) * 1.2 + hh * .42, span = { R: Math.max(90, R0), top: ty + hh * (1 + 2 * view.above / h) + 12, low: ty - hh * (1 + 2 * view.below / h) - 12 };
-    if (!W.span || ['R', 'top', 'low'].some((k) => Math.abs(W.span[k] - span[k]) > 6)) { W.span = span; const n = Math.min(2400, Math.round(snow ? sp[1] / 8000 * span.R * 2 * span.top : sp[1] / 39000 * span.R * 2 * (span.top - span.low))); W.specks = { uKind: sp[0], n, uSz: sp[2] }; R.uploadSpecks(speckPaths(sp[0], n, sp[3], W.vox, W.seed, D.sea || D.ground, 74, span)); }
+    const far = d / ZOOM0, hh = far * Math.tan(FOV / 2) * 1.15, R0 = far * Math.sin(Math.atan(Math.tan(FOV / 2) * vw / vh)) * 1.2 + hh * .42, Rd = Math.max(90, R0), B = far + Rd, span = { R: Rd, top: ty + hh * (1 + 2 * view.above / h) + 12, low: ty - hh * (1 + 2 * view.below / h) - 12 };
+    if (!W.span || ['R', 'top', 'low'].some((k) => Math.abs(W.span[k] - span[k]) > 6)) { W.span = span; const n0 = Math.round(snow ? sp[1] / 8000 * Rd * 2 * span.top : sp[1] / 39000 * Rd * 2 * (span.top - span.low)), loose = D.sea || D.ground ? Math.min(2000, Math.round(n0 / (Math.PI * Rd * Rd) * (B * B - Math.PI * Rd * Rd) * (snow ? .25 : .6))) : 0; span.B = B; span.loose = loose; const n = n0 + loose; W.specks = { uKind: sp[0], n, uSz: sp[2] }; R.uploadSpecks(speckPaths(sp[0], n0, sp[3], W.vox, W.seed, D.sea || D.ground, 74, span)); }
   }
   dirty = true;
 };
@@ -192,6 +194,11 @@ let last = 0, T = 0, drawn = -1, popped = 0, skyNow = null, S0 = null, swap = 0;
 const stir = (l, dt) => { l.hov = lerp(l.hov, l.over ? 1 : 0, 1 - Math.exp(-dt * 10)); l.tip = lerp(l.tip, l.over && !l.hush ? 1 : 0, 1 - Math.exp(-dt * 14)); l.spin = Math.max(0, l.spin - dt); if (l.over && !l.said && !l.arm) l.a += dt * 1.3; else { const z = Math.round(l.a / TAU) * TAU; l.a = Math.abs(l.a - z) < .01 ? 0 : lerp(l.a, z, 1 - Math.exp(-dt * 5)); } };
 let tinted = ''; const tint = (c) => { const s = `rgb(${c.map(Math.round)})`; if (s !== tinted) { tinted = s; document.documentElement.style.backgroundColor = s; $('meta[name=theme-color]').content = s; } };   // the browser's own bars match the sky
 const CUT = 90;   // the sea and the city's ground go at least this far ahead of the middle
+// how far below level the sea's or the city ground's edge is, for a tilt: as on a small planet, it dips more the higher the camera
+// is, so it moves the same both ways as the camera tips. At the opening tilt it sits a little above the middle of the screen (more on
+// wider screens), and never nearer than CUT beyond the middle. The sun, the planet and the stars keep their height above it, so the
+// whole far view moves as one
+const dip = (p) => { const D = W.D, h = (q) => Math.max(4, cam.ty + Math.sin(q) * cam.dist - 2); return Math.min((D.pitch - clamp(.03 + .03 * vw / vh, .05, .1)) * Math.sqrt(h(p) / h(D.pitch)), Math.atan(h(p) / (Math.cos(p) * cam.dist + CUT))); }, rise = () => cam.pitch - dip(cam.pitch) - W.D.pitch + dip(W.D.pitch);
 const SLOW = .315;   // how much of the turn the far sky follows
 const frame = (ms) => { requestAnimationFrame(frame); tick(ms); };
 const tick = (ms) => {
@@ -213,7 +220,7 @@ const tick = (ms) => {
   const g = { uVP: onCanvas(VP), uSM: SM, uT: T, uIn: intro, uNight: night, uSun: sd, uSunC: sunC, uSkyC: skyC, uGndC: gndC, uHaze: hor, uEye: eye, ...(W.P ? { uNeon: neon(W.look) } : {}) };
   const objs = W.mesh ? [{ mesh: W.mesh, m: M4.trs([0, 0, 0]), world: 1, fill: .55 * smooth(0, -.35, cam.pitch) }] : [], ease = 1 - (1 - intro) ** 3;
   let orb = null; if (SKY.orb) {
-    const { x, y, z } = SKY.orb, t = ((cam.yaw - YAW0 + Math.PI) % TAU + TAU) % TAU - Math.PI, off = SLOW * t + (1 - SLOW) * Math.PI * (t / Math.PI) ** 3, ax = x + off, ay = y + SLOW * (cam.pitch - W.D.pitch);
+    const { x, y, z } = SKY.orb, t = ((cam.yaw - YAW0 + Math.PI) % TAU + TAU) % TAU - Math.PI, off = SLOW * t + (1 - SLOW) * Math.PI * (t / Math.PI) ** 3, ax = x + off, ay = y + rise();
     if (Math.abs(ax) < 1.2) { const V = M4.look(eye, [0, ty, 0]), X = Math.tan(ax) * z, Y = Math.tan(ay) * z; orb = { off, p: [0, 1, 2].map((i) => eye[i] - V[i * 4 + 2] * z + V[i * 4] * X + V[i * 4 + 1] * Y) }; }
   }
   // clouds or asteroids, hanging in the world itself and drifting slowly to and fro; placed to leave the name and the sun clear in the opening view
@@ -267,7 +274,7 @@ const tick = (ms) => {
     const box = (o, a, b) => { const s = Math.hypot(o.m[0], o.m[1], o.m[2]), p = [o.m[12], o.m[13], o.m[14]]; return { lo: p.map((v, i) => v + a[i] * s), hi: p.map((v, i) => v + b[i] * s), hit: null }; }, f = M4.look(eye, [0, ty, 0]);
     cast = { eye, name: icons[icons.length - 1], r: [f[0], f[4], f[8]], u: [f[1], f[5], f[9]], f: [-f[2], -f[6], -f[10]], icons, boxes: objs.flatMap((o) => clouds.some((c) => c.mesh === o.mesh) ? [W.world === 'alien' ? box(o, [-4, -4, -4], [4, 4, 4]) : W.world === 'city' ? box(o, [-11, -5, -4], [11, 4, 4]) : box(o, [-6, 0, -6], [6, 4, 6])] : o.mesh === mover ? [W.mover === 'ufo' ? box(o, [-5, -2, -5], [5, 3, 5]) : box(o, [-3, -1, -3], [3, 9, 3])] : []) };
   }
-  const D = W.D, wc = D.water(W.look), fl = Math.hypot(eye[0], eye[2]), uFwd = [-eye[0] / fl, -eye[2] / fl], uCut = CUT, uDl = (D.pitch - clamp(.03 + .03 * vw / vh, .05, .1)) * Math.min(1, cam.pitch / D.pitch), uTan = Math.tan(uDl);   // the edge's angle below level: at the opening tilt it's that much above the middle of the screen (more on wider screens); looking up, it nears level, as a true horizon is
+  const D = W.D, wc = D.water(W.look), fl = Math.hypot(eye[0], eye[2]), uFwd = [-eye[0] / fl, -eye[2] / fl], uCut = CUT, uDl = dip(cam.pitch), uTan = Math.tan(uDl);   // the edge's angle below level (dip())
   // where the city's ground (its top at 2) meets the sky, as the water shader cuts it: how far ahead of the camera (X), and so in
   // pixels up from the bottom of the visible rows; and how far that is beyond the middle (for the skyline's turning)
   // the colour just above that edge, for the water shader's haze: the nearest towers in the city, otherwise the sky's band there
@@ -279,8 +286,8 @@ const tick = (ms) => {
   const uHzY = view.below + horizon(D.ground ? 2 : .5), haze = W.water && { uHzY, uBand: .028 * view.rows / 2 / Math.tan(FOV / 2), uHzC: hzC(S), uHzK: W.world === 'city' ? 1 : 0, uLow: view.below, uRows: view.rows, uSA: S.A.map((v) => v / 255), uSB: S.B.map((v) => v / 255), uSC: S.C.map((v) => v / 255) };
   R.frame({ g, objs, lm, view, haze, city: W.world === 'city', shadowKey: W.id + ':' + Math.round(intro * 12), bloom: lerp(0, .6, night),
     water: W.water && { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uFwd, uCut: X - fl, uWE: D.we, uG: ground(W) } },
-    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uHz: horizon(), ...rays(), uTall: 1 - smooth(.6, 1.1, vw / vh), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
-    pal: W.pal, specks: intro > .8 ? W.specks : null });
+    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: rise() * view.rows / 2 / Math.tan(FOV / 2), uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uHz: horizon(), ...rays(), uTall: 1 - smooth(.6, 1.1, vw / vh), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
+    pal: W.pal, specks: intro > .8 && W.specks ? { ...W.specks, uBox: W.span?.B ? [eye[0] * .5, eye[2] * .5, W.span.B, W.span.R] : [0, 0, 1, 0], uTop: Math.tan(FOV / 2 * 1.5 - cam.pitch) } : null });
 };
 let firstWorld = null; W = stub(st.world, look(), st.seed); fit();
 requestAnimationFrame((ms) => { frame(ms); cv.style.visibility = ''; performance.mark('site: first frame'); setTimeout(() => R.want(WORLD_PROGS)); firstAsk.then((o) => { firstWorld = o; dirty = true; }); });   // the world, once the first frame is out

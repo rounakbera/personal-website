@@ -53,7 +53,7 @@ export function moonModel(ring) { const R = 15, m = new Model(31, 31, 31, -R, -R
 // 3 pollen: up out of the grass, catching the light   4 spores: off the mushroom caps and glowing bulbs   5 dust: along the ground, downwind
 // span, for rain and snow: how far out it falls (R), from what height (top) and down to where (low)
 export function speckPaths(kind, n, cols, m, seed, sea, sky, span) {
-  const r = rng(seed + 501), out = new Float32Array(n * 11), low = sea ? 1 : -40, src = (m.src || []).filter((s) => kind !== 2 || cols.includes(s[4][1])), sum = src.reduce((v, s) => v + s[3] ** 2, 0); if ((kind === 2 || kind === 4) && !src.length) return null;
+  const r = rng(seed + 501), out = new Float32Array((n + (span?.loose || 0)) * 11), low = sea ? 1 : -40, src = (m.src || []).filter((s) => kind !== 2 || cols.includes(s[4][1])), sum = src.reduce((v, s) => v + s[3] ** 2, 0); if ((kind === 2 || kind === 4) && !src.length) return null;
   const top = (x, z) => { x = Math.round(x); z = Math.round(z); for (let y = 37; y > -12; y--) if (m.has(x, y, z)) return y + 1.3; return low; }, spot = (lim) => { for (let k = 0; k < 60; k++) { const x = (r() - .5) * 52, z = (r() - .5) * 52, y = top(x, z); if (y > 2 && y < lim) return [x, y, z]; } return [0, 3, 0]; };
   for (let i = 0; i < n; i++) {
     let a, b, c = cols[i % cols.length], len;
@@ -69,6 +69,14 @@ export function speckPaths(kind, n, cols, m, seed, sea, sky, span) {
     else if (kind === 3) { a = spot(7); b = [a[0] + (r() - .5) * 6, a[1] + 2 + r() * 4, a[2] + (r() - .5) * 6]; len = 7 + r() * 7; }
     else { a = spot(8); const d = 7 + r() * 10; b = [a[0] + d, 0, a[2] + d * .2]; b[1] = Math.max(top(b[0], b[2]), a[1] - 3); if (b[1] > a[1] + 2) b[1] = a[1] + 2; len = 3 + r() * 3; }
     out.set([...a, ...b, 1 / len, r(), ...hex(c).map((v) => v / 255)], i * 11);
+  }
+  // over the sea or the city's ground: anywhere in a box that the shader repeats round the camera, each falling to the ground; a
+  // negative speed marks them, and the shader leaves out any that land in the disc above
+  for (let i = n; i < n + (span?.loose || 0); i++) {
+    const x = (r() - .5) * span.B, z = (r() - .5) * span.B, c = cols[i % cols.length]; let a, b, len;
+    if (kind === 6) { const L = .3, at = (y) => [x + L * (14 - y), y, z - L * (14 - y)]; a = at(span.top); b = at(1); len = (span.top - 1) / 58; }
+    else { a = [x, span.top, z]; b = [x + 5, 1, z + 3]; len = (span.top - 1) / 8; }
+    out.set([...a, ...b, -1 / len, r(), ...hex(c).map((v) => v / 255)], i * 11);
   }
   return out;
 }

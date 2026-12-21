@@ -137,7 +137,7 @@ float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((
 float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.5;}
 void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCoord.y-uLow)/uR.y;float n=26.;y=clamp(floor(y*8.+b4(g)*.9)/7.,0.,1.);
  vec3 c=y>.5?mix(uB,uA,(y-.5)*2.):mix(uC,uB,max(0.,y)*2.);
- vec2 s=g+floor(vec2(uYaw*260./uPx*3.,-uPit*260./uPx*3.));vec2 k=floor(s/13.);vec2 l=s-k*13.;float r=h(k);vec2 q=1.+floor(vec2(h(k+7.),h(k+13.))*11.);
+ vec2 s=g+floor(vec2(uYaw*260./uPx*3.,-uPit));vec2 k=floor(s/13.);vec2 l=s-k*13.;float r=h(k);vec2 q=1.+floor(vec2(h(k+7.),h(k+13.))*11.);
  // steady stars, each with its own brightness
  float st=step(1.-.2*uStar,r)*step(abs(l.x-q.x)+abs(l.y-q.y),.5);
  c=mix(c,uStarC,st*max(0.,uNight*1.3-.3)*(.35+.65*h(k+5.))*smoothstep(.1,.9,uRise));   // they fade in with the world
@@ -166,11 +166,15 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
  o=vec4(c,0.);}`;
 // specks: one cube per instance, moved entirely in the shader
 const VP = COMMON + `
-layout(location=0) in vec3 aP; layout(location=1) in float aN; layout(location=2) in vec3 aA; layout(location=3) in vec3 aB; layout(location=4) in vec2 aR; layout(location=5) in vec3 aC; uniform int uKind; uniform float uSz; flat out vec3 vC;
+layout(location=0) in vec3 aP; layout(location=1) in float aN; layout(location=2) in vec3 aA; layout(location=3) in vec3 aB; layout(location=4) in vec2 aR; layout(location=5) in vec3 aC; uniform int uKind; uniform float uSz; uniform vec4 uBox; uniform float uTop; flat out vec3 vC;   // uBox: the loose rain's box, its middle, size and the disc it leaves out; uTop: how steeply the view's top edge rises
 const vec3 N[6]=vec3[6](vec3(1,0,0),vec3(-1,0,0),vec3(0,1,0),vec3(0,-1,0),vec3(0,0,1),vec3(0,0,-1));
-void main(){float q=aR.y*6.28,p=fract(uT*aR.x+aR.y*7.),r=fract(aR.y*37.),sz=uSz*(.75+r*.5);float k=p;bool lit=uKind==3||uKind==4;
+void main(){vec3 A=aA,B=aB;float sp=aR.x;
+ // the loose rain repeats round the camera, and each drop starts just above the top of the view, so all of its fall is seen
+ if(sp<0.){vec2 o=uBox.z*floor((uBox.xy-aA.xz)/uBox.z+.5);A.xz+=o;B.xz+=o;float t=uEye.y+distance(B.xz,uEye.xz)*uTop+3.;
+  if(length(mix(A.xz,B.xz,.5))<uBox.w||t<B.y+1.){gl_Position=vec4(2.,2.,2.,1.);return;}t=min(t,A.y);A=B+(A-B)*(t-B.y)/(A.y-B.y);sp=-sp*(aA.y-aB.y)/(A.y-B.y);}
+ float q=aR.y*6.28,p=fract(uT*sp+aR.y*7.),r=fract(aR.y*37.),sz=uSz*(.75+r*.5);float k=p;bool lit=uKind==3||uKind==4;
  if(uKind==1)k=min(1.,p*1.04); else if(uKind==2)k=min(1.,p*1.3);           // lands, and lies there a moment
- vec3 b=mix(aA,aB,k);float sw=sin(k*3.1416);                                // sways on the way, but starts and ends where it should
+ vec3 b=mix(A,B,k);float sw=sin(k*3.1416);                                // sways on the way, but starts and ends where it should
  if(uKind==1)b.xz+=vec2(sin(uT*.6+q),cos(uT*.5+q))*1.5*sw;
  else if(uKind==2){b.xz+=vec2(sin(uT*1.1+q),cos(uT*.9+q*2.))*2.2*sw;sz*=smoothstep(0.,.05,p)*smoothstep(1.,.94,p);}
  else if(uKind==3){b+=vec3(sin(uT*.6+q)*2.,sin(uT*.8+q*3.)*.8,cos(uT*.5+q*2.)*2.)*sw;sz*=max(0.,sin(p*18.8));}
@@ -178,7 +182,8 @@ void main(){float q=aR.y*6.28,p=fract(uT*aR.x+aR.y*7.),r=fract(aR.y*37.),sz=uSz*
  else {b.y+=sw*(1.+r*2.)-.6;sz*=sw;}
  sz*=smoothstep(.8,1.,uIn);
  vC=lin(aC);if(!lit)vC*=uSkyC*1.5+uSunC*(.5+.5*max(0.,dot(N[int(aN)],uSun)));else vC*=1.6;
- b=floor(b*2.)/2.;if((uKind==6||uKind==1)&&distance(b,uEye)<75.){gl_Position=vec4(2.,2.,2.,1.);return;}gl_Position=uVP*vec4(b+(uKind==6?aP*vec3(.3,0.,.3)+normalize(aB-aA)*aP.y*(2.6+r*1.8):aP*sz),1.);}`;
+ b=floor(b*2.)/2.;float e=distance(b,uEye),m=1.;if(uKind==6||uKind==1){if(e<14.){gl_Position=vec4(2.,2.,2.,1.);return;}m=min(1.,e/75.);}   // rain and snow near the eye: no bigger on screen than at 75
+ gl_Position=uVP*vec4(b+m*(uKind==6?aP*vec3(.3,0.,.3)+normalize(B-A)*aP.y*(2.6+r*1.8):aP*sz),1.);}`;
 const FP = COMMON + `flat in vec3 vC;out vec4 o;void main(){o=vec4(outc(vC),.4);}`;   // .4: no outline round anything this small
 // the lit parts of a scene, blurred, for bloom
 const FBR = `#version 300 es
