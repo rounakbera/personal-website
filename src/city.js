@@ -29,10 +29,12 @@ export function city(W, look) {
   });
   for (const p of marks) block(p.x - 4, p.z - 4, p.x + 4, p.z + 4);
   // the canal runs in sunk between walls, and goes under at both ends of the block: a wall with a sewer pipe's mouth in it
-  each((x, z) => { const R = river(x, z), d = e(x, z); if (R.d >= 0 || d < 0 || d >= 2) return; for (let y = -4; y <= 1; y++) { const r = Math.hypot(R.a, y + 2.4);
-    m.set(x, y, z, y === 1 ? t[0] : r < 2.3 ? INK : r < 3.1 ? (hash3(x, y, z, seed) > .7 ? '#5a6988' : STEEL) : t[2]); } used[U(x, z)] = 1; });
-  // and the pipe stands out of the wall a little, half under the water: a ring of steel, dark inside
-  each((x, z) => { const R = river(x, z), d = e(x, z); if (R.d >= 0 || d < 2 || d >= 4.5) return; for (let y = -4; y <= 1; y++) { const r = Math.hypot(R.a, y + 2.4); if (r >= 2.1 && r < 3) m.set(x, y, z, hash3(x, y, z, seed) > .75 ? '#5a6988' : STEEL); else if (r < 2.1 && d < 2.8) m.set(x, y, z, INK); } });
+  const MUD = '#5a6988';
+  each((x, z) => { const R = river(x, z), d = e(x, z); if (R.d >= 0 || d < 0 || d >= 2) return; for (let y = -4; y <= 1; y++) { const r = Math.hypot(R.a, y + 1.2);
+    m.set(x, y, z, y === 1 && r >= 4.4 ? t[0] : r < 3.3 ? INK : r < 4.4 ? (hash3(x, y, z, seed) > .7 ? MUD : STEEL) : t[2]); } used[U(x, z)] = 1; });
+  // and the pipe stands out of the wall, its top above the street: a ring of steel with a rim, dark inside
+  each((x, z) => { const R = river(x, z), d = e(x, z); if (R.d >= 0 || d < 2 || d >= 6) return; const rim = d < 3; for (let y = -4; y <= 4; y++) { const r = Math.hypot(R.a, y + 1.2);
+    if (r >= 3.1 && r < (rim ? 4.6 : 4.2)) m.set(x, y, z, rim ? PALE : hash3(x, y, z, seed) > .75 ? MUD : STEEL); else if (r < 3.1 && d < 4) m.set(x, y, z, INK); } });
   // a flat, worn road across it: patched and cracked, its kerbs broken here and there
   each((x, z) => { const R = river(x, z), q = Math.abs(R.s - 10); if (Math.abs(R.a) > 5.5 || q > 2.2) return; used[U(x, z)] = 1; if (Math.abs(R.a) > 4.5) return; const k = hash3(x, 9, z, seed), edge = q > 1.6;
     if (!(edge && k > .7)) m.set(x, 1, z, edge ? t[1] : k > .8 ? t[2] : k > .65 ? '#3a4466' : ROAD); if (R.d < 0) m.set(x, 0, z, t[2]); used[U(x, z)] = 1; });
