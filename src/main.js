@@ -45,6 +45,8 @@ const LIGHT = { island: [.5, .95, .5], desert: [-.75, .62, .5], alien: [-.45, .9
 { const s = `rgb(${sky(HOUR[st.world], st.world, look()).A.map(Math.round)})`; document.documentElement.style.backgroundColor = s; $('meta[name=theme-color]').content = s; }
 
 /* ---------- fixed models ---------- */
+// the city's ground: street and two roofs, nearly grey, in the scheme's darkest tones
+const ground = (w) => { const P = CITY[w.look]; if (!P) return new Float32Array(9); const g = (h, k) => { const c = hex(h).map((v) => v / 255), l = (c[0] + c[1] + c[2]) / 3; return c.map((v) => lerp(v, l, .8) * k); }; return new Float32Array([...g(P.t[2], .55), ...g(P.t[2], .9), ...g(P.t[0], .8)]); };
 const neon = (l) => { const P = CITY[l]; return P ? new Float32Array([P.a, P.b, P.c, P.t[2]].flatMap((h) => hex(h).map((v) => v / 255))) : new Float32Array(12); };
 // the head, icons and the first world are built while the browser compiles the shaders (they're only started above), then wait for them
 // The first frame only needs the sky, the sun and the portrait (and they only grow in): the land starts out far below and rises in as
@@ -101,7 +103,7 @@ const fit = (ease) => {
   // the portrait keeps its size on screen, so the land fits beneath it and it hangs just under the top edge
   const face = 34 * fs * 2 * px, gap = lerp(vh * .07, px * 8, wide), top1 = 1 - 2 * (gap + face + lerp(vh * .08, 4, wide)) / vh;
   for (let k = 0; k < 80; k++) {
-    const vp = vpAt(eyeAt(YAW0, D.pitch, d, ty), ty), P = [[-r, 0], [r, 0]].map(([u, v]) => M4.pt(vp, [(v + u) * Q, 0, (v - u) * Q])), f = D.sea ? 22 : 24, bot = M4.pt(vp, [f, D.low, f]), top = M4.pt(vp, [0, tall, 0]);
+    const vp = vpAt(eyeAt(YAW0, D.pitch, d, ty), ty), P = [[-r, 0], [r, 0]].map(([u, v]) => M4.pt(vp, [(v + u) * Q, 0, (v - u) * Q])), f = D.sea || D.ground ? 22 : 24, bot = M4.pt(vp, [f, D.low, f]), top = M4.pt(vp, [0, tall, 0]);
     ty += ((bot[1] + top[1]) / 2 - (lo + top1) / 2) * 9; const over = Math.max((top[1] - bot[1]) / (top1 - lo), Math.max(...P.map((p) => Math.abs(p[0]))) / .98); d *= lerp(1, over, .5);
   }
   d *= lerp(1.08, 1, wide);   // upright screens start a little further out
@@ -118,7 +120,7 @@ const fit = (ease) => {
   // rain and snow fill everything that can be seen with the view zoomed all the way out, so there's more of it, not thicker, on a bigger view
   const sp = D.specks?.(W.look); if (W.vox && (sp?.[0] === 6 || sp?.[0] === 1)) { const snow = sp[0] === 1;
     const far = d / ZOOM0, hh = far * Math.tan(FOV / 2) * 1.15, R0 = far * Math.sin(Math.atan(Math.tan(FOV / 2) * vw / vh)) * 1.2 + hh * .42, span = { R: Math.max(90, R0), top: ty + hh * (1 + 2 * view.above / h) + 12, low: ty - hh * (1 + 2 * view.below / h) - 12 };
-    if (!W.span || ['R', 'top', 'low'].some((k) => Math.abs(W.span[k] - span[k]) > 6)) { W.span = span; const n = Math.min(2400, Math.round(snow ? sp[1] / 8000 * span.R * 2 * span.top : sp[1] / 39000 * span.R * 2 * (span.top - span.low))); W.specks = { uKind: sp[0], n, uSz: sp[2] }; R.uploadSpecks(speckPaths(sp[0], n, sp[3], W.vox, W.seed, D.sea, 74, span)); }
+    if (!W.span || ['R', 'top', 'low'].some((k) => Math.abs(W.span[k] - span[k]) > 6)) { W.span = span; const n = Math.min(2400, Math.round(snow ? sp[1] / 8000 * span.R * 2 * span.top : sp[1] / 39000 * span.R * 2 * (span.top - span.low))); W.specks = { uKind: sp[0], n, uSz: sp[2] }; R.uploadSpecks(speckPaths(sp[0], n, sp[3], W.vox, W.seed, D.sea || D.ground, 74, span)); }
   }
   dirty = true;
 };
@@ -264,10 +266,15 @@ const tick = (ms) => {
     const box = (o, a, b) => { const s = Math.hypot(o.m[0], o.m[1], o.m[2]), p = [o.m[12], o.m[13], o.m[14]]; return { lo: p.map((v, i) => v + a[i] * s), hi: p.map((v, i) => v + b[i] * s), hit: null }; }, f = M4.look(eye, [0, ty, 0]);
     cast = { eye, name: icons[icons.length - 1], r: [f[0], f[4], f[8]], u: [f[1], f[5], f[9]], f: [-f[2], -f[6], -f[10]], icons, boxes: objs.flatMap((o) => clouds.some((c) => c.mesh === o.mesh) ? [W.world === 'alien' ? box(o, [-4, -4, -4], [4, 4, 4]) : W.world === 'city' ? box(o, [-11, -5, -4], [11, 4, 4]) : box(o, [-6, 0, -6], [6, 4, 6])] : o.mesh === mover ? [W.mover === 'ufo' ? box(o, [-5, -2, -5], [5, 3, 5]) : box(o, [-3, -1, -3], [3, 9, 3])] : []) };
   }
-  const D = W.D, wc = D.water(W.look);
+  const D = W.D, wc = D.water(W.look), uSea = D.sea || D.ground ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0;
+  // where the city's ground meets the sky, in pixels up from the bottom of the visible rows: the highest any of it reaches on screen,
+  // straight out from the eye, as the water shader bends it away (its drop)
+  const horizon = () => { const l = Math.hypot(eye[0], eye[2]), dx = -eye[0] / l, dz = -eye[2] / l; let top = -1;
+    for (let r = 30; r < 440; r += 6) { const far = Math.max(0, r - 32), y = 2 - Math.floor(far * far * .0062 * uSea * 2) / 2, p = M4.pt(VP, [dx * r, y, dz * r]); if (p[3] > 0) top = Math.max(top, p[1]); }
+    return (top * .5 + .5) * view.rows; };
   R.frame({ g, objs, lm, view, city: W.world === 'city', shadowKey: W.id + ':' + Math.round(intro * 12), bloom: lerp(0, .6, night),
-    water: W.water && { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea: D.sea ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0, uWE: D.we } },
-    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uTall: 1 - smooth(.6, 1.1, vw / vh), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
+    water: W.water && { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea, uWE: D.we, uG: ground(W) } },
+    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uHz: horizon(), uTall: 1 - smooth(.6, 1.1, vw / vh), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
 let firstWorld = null; W = stub(st.world, look(), st.seed); fit();

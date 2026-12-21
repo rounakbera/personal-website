@@ -127,7 +127,7 @@ The page opens on a random world, style and seed (each of the sixteen styles as 
 | Island (`island`) | spring, summer, autumn, winter | 3 pm | river on the diagonal, house or lighthouse, sea to the horizon, boat |
 | Ruins (`desert`) | Egypt, Greece, Maya, Babylon | sunrise | a slab over a cave, gold, an electric blue oasis; the boat suits the country |
 | Alien (`alien`) | Orchid, Lagoon, Ember, Frost | always dark | floating rock, odd-coloured water, ringed planet, asteroids, UFO |
-| City (`city`) | Neon, Amber, Harbor, Dusk | night | Hong Kong × New York × Night City; animated signs and screens, skyline, rain |
+| City (`city`) | Neon, Amber, Harbor, Dusk | night | Hong Kong × New York × Night City; animated signs and screens, set in a bigger plain city to the horizon, skyline, rain |
 
 - **Adding one:** a builder `build(seed, look)` in `WORLDS` returns the model, river, water cells and four `marks` (landmarks with `x, z, y, h`). Set `m.cur` to the landmark's number while drawing it, so it can be clicked.
 - **Grid:** 56×70×56 voxels, y up to 37. Landmarks need to stand clear so their icon and label have room above them.
@@ -182,7 +182,7 @@ Keep these unless asked otherwise.
 - **Island:** no palm trees; darker blue water; not many clouds, and only a little pollen, snow and leaves.
 - **Ruins:** sandy and drab, properly ruined, with layered sand in the cave walls. No people in the boats.
 - **Alien:** drab rather than garish, but not a single colour; stars don't twinkle. Stars (in any world) fade in with the world and out as it goes.
-- **City:** dense, with soft wall colours and neon kept for signs and screens, so buildings stay readable. Light rain, on a slant. The far towers in the sky rise up with the world (far rows first) and sink as it goes; on an upright screen (`uTall`) the rows stand on higher ground and vary less, so several layers show between the city and the portrait, and the sky toward the bottom is as dark as the nearest towers.
+- **City:** dense, with soft wall colours and neon kept for signs and screens, so buildings stay readable. Light rain, on a slant. The block is part of a bigger city (owner): low, plain, nearly grey blocks and streets all round to the horizon, the canal running on through them, bent away at the edge like the sea. They're water cells (`sea: 2`, `groundCells()` in `worlds.js`), drawn by the water's shader, so they cost no program of their own; the camera can't look from below, as on the island. The far towers in the sky stand on the horizon where that ground meets the sky (`uHz`, worked out each frame by `horizon()` in `main.js`), so they move with the view as the land does; they rise up with the world (far rows first) and sink as it goes.
 
 ## Known gaps
 

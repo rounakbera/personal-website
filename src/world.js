@@ -22,7 +22,7 @@ export const packCells = (cells) => {
 export function makeWorld(job) {
   const { world, seed, look } = job.first ? (({ st, LOOK }) => ({ ...st, look: LOOK[st.world] }))(choose(job.first.hash, job.first.seed, job.first.rnd)) : job;
   const D = WORLDS[world], w = BUILD_WORLD[world](seed, look), m = w.m, moved = [], t = (g, o = {}) => take(g, o, moved);
-  const sp = D.specks?.(look), paths = sp && sp[0] !== 6 && sp[0] !== 1 ? speckPaths(sp[0], sp[1], sp[3], m, seed, D.sea, 74) : null;
+  const sp = D.specks?.(look), paths = sp && sp[0] !== 6 && sp[0] !== 1 ? speckPaths(sp[0], sp[1], sp[3], m, seed, D.sea || D.ground, 74) : null;
   // what hangs in the air (main.js places them): clouds over the island, asteroids about the alien world, airships about the city
   const hang = D.nCloud ? [0, 1, 2].map((i) => t(cloudModel(seed + i * 31))) : world === 'alien' ? [3.4, 5.4, 3].map((size, i) => t(rockModel(seed + i * 17, size, w.P.a))) : world === 'city' ? [0, 1, 2].map((i) => t(shipModel(seed + i, w.P))) : [];
   // the felucca keeps to the middle of the river: its course from one end to the other, in 256 steps

@@ -41,7 +41,7 @@ export const WORLDS = {
   island: { looks: SEAS.map((s) => [s, s[0].toUpperCase() + s.slice(1)]), wave: 1, we: 0, sea: 1, low: -1, pit: [.1, .95], pitch: .36, clouds: true, nCloud: 3, water: () => ['#1a6cae', '#0099db', '#ffffff', '#124e89'], specks: (s) => ({ spring: [2, 34, .5, ['#f6757a', '#f5b8c4', '#ffffff', '#f6757a']], summer: [3, 12, .5, ['#fee761', '#fee761', '#ffffff', '#fee761']], autumn: [2, 34, .5, ['#f77622', '#be4a2f', '#feae34', '#f77622']], winter: [1, 140, .4, ['#ffffff', '#ffffff', '#c0cbdc', '#ffffff']] })[s] },
   desert: { looks: labels(RUINS), wave: 1, we: 0, low: -21, pit: [-1.1, .95], pitch: .3, nCloud: 0, water: () => ['#0099db', '#2ce8f5', '#ffffff', '#0099db'], specks: (s) => s === 'maya' ? [3, 40, .5, ['#fee761', '#fee761', '#ffffff', '#fee761']] : [5, s === 'greece' ? 18 : 46, .4, [RUINS[s].ground[0], RUINS[s].ground[1], RUINS[s].ground[0], '#ead4aa']] },
   alien: { looks: labels(AL), wave: 1.4, we: .25, low: -19, pit: [-1.1, .95], pitch: .28, nCloud: 0, water: (s) => [...AL[s].w, '#ffffff', AL[s].k[1]], specks: (s) => [4, 46, .45, [AL[s].a, AL[s].b, AL[s].a, '#ffffff']] },
-  city: { looks: labels(CITY), wave: .6, we: .3, low: -19, pit: [-1.1, .95], pitch: .3, nCloud: 0, water: (s) => [...CITY[s].w, CITY[s].a, CITY[s].w[0]], specks: (s) => [6, 250, .5, [CITY[s].t[1], '#8b9bb4', CITY[s].t[1], '#8b9bb4']] }
+  city: { looks: labels(CITY), wave: .6, we: .3, low: -1, ground: 1, pit: [.1, .95], pitch: .3, nCloud: 0, water: (s) => [...CITY[s].w, CITY[s].a, CITY[s].w[0]], specks: (s) => [6, 250, .5, [CITY[s].t[1], '#8b9bb4', CITY[s].t[1], '#8b9bb4']] }
 };
 
 /* ---------- the sun and the ringed planet ---------- */

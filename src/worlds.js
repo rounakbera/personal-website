@@ -225,7 +225,31 @@ function alien(seed, scheme) {
 function town(seed, look) {
   const W = start(seed, true); for (const [i, k] of [[0, 1], [3, -1]]) { W.marks[i].x += k; W.marks[i].z -= k; }   // the outer two a touch nearer in, to fit a phone
   const { river, e, P } = city({ ...W, shuffle }, look);
-  return { ...W, river, cells: riverCells((x, z) => { const R = river(x, z); return R.d < 0 && e(x, z) >= 0 ? { y: .5, s: R.s, acr: R.a } : null; }, 0, 24, (x, z) => e(x, z) < 0), mover: 'cars', P };
+  const canal = riverCells((x, z) => { const R = river(x, z); return R.d < 0 && e(x, z) >= 0 ? { y: .5, s: R.s, acr: R.a } : null; }, 0, 2, (x, z) => e(x, z) < 0);
+  return { ...W, river, cells: [...canal, ...groundCells(seed, river, e)], mover: 'cars', P };
+}
+// the rest of the city, all round it to the horizon: low, plain blocks and the streets between them, and the canal running on. Drawn
+// with the water (sea 2: ground), so it costs no shader of its own: fine cells near, coarser ones out to the horizon, where the
+// shader bends it away as it does the sea. shore is 0 for a street and 1 for a roof, s a shade. Sides only where a cell stands
+// above what's beside it
+function groundCells(seed, river, e) {
+  const S = 2, out = [], at = new Map(), key = (x, z) => x * 1000 + z, road = (v) => ((v + 34) % 12 + 12) % 12, N = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  // a building's height: each block of the street grid is split four ways, each part its own height; some parts are left empty
+  const tall = (x, z) => { const bx = Math.floor((x + 34) / 12), bz = Math.floor((z + 34) / 12), q = hash3(bx * 2 + (road(x) > 6 ? 1 : 0), bz * 2 + (road(z) > 6 ? 1 : 0), 7, seed); return q < .12 ? 0 : 1 + Math.floor(q * q * 4.2); };
+  const add = (x, z, w, y, kind, s) => { const c = { x, z, w, y, sea: 2, shore: kind, s, acr: 0 }; out.push(c); return c; };
+  for (let x = -40; x < 40; x++) for (let z = -40; z < 40; z++) { if (e(x, z) >= 0) continue; const R = river(x, z);
+    if (R.d < 0) { const c = { x, z, w: 1, y: .5, sea: 0, shore: 99, s: R.s, acr: R.a }; out.push(c); at.set(key(x, z), c); continue; }
+    const st = road(x) < 2 || road(z) < 2, h = st ? 0 : tall(x, z); at.set(key(x, z), add(x, z, 1, S + h, h ? 1 : 0, hash3(x >> 2, z >> 2, 3, seed))); }
+  for (const c of [...at.values()]) c.sides = N.map(([a, b]) => { const X = c.x + a, Z = c.z + b, o = at.get(key(X, Z)); const below = o ? o.y : e(X, Z) >= 0 ? (river(X, Z).d < 0 ? .5 : S) : c.y - 6; return below < c.y ? Math.min(below, c.y - .5) - (o?.sea === 0 ? 1.5 : 0) : null; });
+  // the coarser rings, out to the horizon: a block or a gap per cell, with the canal still running through
+  const rings = { 2: new Map(), 4: new Map(), 8: new Map() };
+  for (const [lo, hi, w] of [[40, 72, 2], [72, 168, 4], [168, 424, 8]]) for (let x = -hi; x < hi; x += w) for (let z = -hi; z < hi; z += w) {
+    const r = Math.hypot(x, z); if (r > hi + 8 || (x >= -lo && x < lo && z >= -lo && z < lo && (w < 4 || r < lo + 8 - w))) continue;
+    const R = river(x + w / 2, z + w / 2); if (Math.abs(R.a) < 3.1 + w * .35) { out.push({ x, z, w, y: .5, sea: 0, shore: 99, s: R.s, acr: R.a, sides: [null, null, null, null] }); continue; }
+    const q = hash3(x, z, w, seed), h = q < .3 ? 0 : 1 + Math.floor(((q - .3) / .7) ** 2 * 4); rings[w].set(key(x, z), add(x, z, w, S + h, h ? 1 : 0, hash3(x, z, 5, seed)));
+  }
+  for (const [w, ring] of Object.entries(rings)) for (const c of ring.values()) c.sides = N.map(([a, b]) => { const o = ring.get(key(c.x + a * w, c.z + b * w)), below = o ? o.y : S - 3; return below < c.y ? below : null; });
+  return out;
 }
 
 

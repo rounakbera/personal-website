@@ -90,19 +90,22 @@ void main(){
  vec4 aT=aT0; int ni=int(aT.w); float bot=0.; if(ni>=10){int j=ni-10; bot=aS[j]; ni=int(aD[j]); float t=aT.x; aT.xy=ni==0?vec2(1,t):ni==1?vec2(0,t):ni==4?vec2(t,1):vec2(t,0); aT.w=float(ni);}
  vec4 aP=vec4(aC.x+aT.x*aC.z,aT.z>.5?aC.w:bot,aC.y+aT.y*aC.z,aT.z); vec2 aQ=aC.xy+aC.z*.5; float aN=aT.w;
  float shore=aM.x,sea=aM.z; float h=0.;
- if(sea>.5){float a=sin(shore*.75+uT*1.1+sin(aQ.x*.11+aQ.y*.07)*1.6);float b=sin(aQ.x*.23+aQ.y*.31-uT*.8);h=(a*.8*smoothstep(0.,3.,shore)*smoothstep(30.,12.,shore)+b*.6)*uWave;}
+if(sea>1.5)h=0.;   // the city's ground stands still
+ else if(sea>.5){float a=sin(shore*.75+uT*1.1+sin(aQ.x*.11+aQ.y*.07)*1.6);float b=sin(aQ.x*.23+aQ.y*.31-uT*.8);h=(a*.8*smoothstep(0.,3.,shore)*smoothstep(30.,12.,shore)+b*.6)*uWave;}
  else h=sin(aM.y*.5-uT*2.)*.35*uWave;
  h=floor(h+.5)*.5; float far=max(0.,length(aQ)-32.); float drop=floor(far*far*.0062*uSea*2.)/2.; vH=h;
  float y=(aP.w>.5?aP.y+h:aP.y)-drop; vDrop=aP.w>.5?0.:aP.y;
  vec3 w=vec3(aP.x,y,aP.z); w.y+=intro(aQ); vW=w; vQ=aQ; vM=aM; vNi=int(aN); gl_Position=uVP*vec4(w,1.);}`;
 const FW = FRAG + `
 flat in vec2 vQ; flat in vec4 vM; in vec3 vW; flat in float vH; flat in int vNi; in float vDrop; out vec4 o;
-uniform vec3 uW[4]; uniform float uWE; uniform float uFoam;
+uniform vec3 uW[4]; uniform float uWE; uniform float uFoam; uniform vec3 uG[3];   // uG: the city's ground, street and two greys of roof
 void main(){
  vec3 n=vNi==2?vec3(0,1,0):vNi==0?vec3(1,0,0):vNi==1?vec3(-1,0,0):vNi==4?vec3(0,0,1):vec3(0,0,-1);
  float shore=vM.x,s=vM.y,sea=vM.z,acr=vM.w; vec3 c; float a=1.,e=uWE;
  vec2 q=vQ; float nz=h21(q);
- if(vNi!=2&&vW.y<-1.&&sea<.5){ // the river pouring off the edge
+ if(sea>1.5){ // the city all round: plain and grey
+  c=shore<.5?uG[0]:mix(uG[1],uG[2],s); e=0.;
+ } else if(vNi!=2&&vW.y<-1.&&sea<.5){ // the river pouring off the edge
   float st=h21(vec2(floor(dot(q,vec2(1.,-1.))),floor(vW.y+uT*13.)*.37)); c=st>.8?uW[2]:st>.4?uW[1]:uW[0]; a=smoothstep(-22.,-14.,vW.y+st*3.)>.5?1.:0.; if(a<.5)discard;
  } else if(sea>.5){
   c=shore<2.5?uW[1]:shore<26.+(nz-.5)*5.?uW[0]:uW[3]; // three plain depths
@@ -114,14 +117,14 @@ void main(){
   float lane=floor(acr); float k=h21(vec2(lane,floor((s-uT*(5.+h21(vec2(lane,3.))*3.))/4.))); c=k>.82?uW[2]:k>.45?uW[1]:uW[0];
   e*=.8;
  }
- c=lin(c); if(sea>.5)n=vec3(0,1,0); float nl=max(dot(n,uSun),0.),sh=shade(vW,n);
+ c=lin(c); if(sea>.5&&sea<1.5)n=vec3(0,1,0); float nl=max(dot(n,uSun),0.),sh=shade(vW,n);
  vec3 r=c*(mix(uGndC,uSkyC,n.y*.5+.5)+uSunC*nl*sh)+c*e*(.6+.7*uNight);
  vec3 v=normalize(uEye-vW); float gl=0.*step(.93,h21(q+floor(uT*2.+nz*4.)*.17))*pow(max(dot(reflect(-uSun,n),v),0.),6.); r+=uSunC*gl*sh*.8;
  o=vec4(outc(r),a);}`;
 const VS2 = `#version 300 es
 void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,.9999,1.);}`;
 const FSKY = `#version 300 es
-precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown,uRise,uTall; uniform vec3 uStarC; out vec4 o;   // uRise: 0 to 1 as the world arrives, back to 0 as it goes
+precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown,uRise,uTall,uHz; uniform vec3 uStarC; out vec4 o;   // uRise: 0 to 1 as the world arrives, back to 0 as it goes
 float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.5;}
 void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCoord.y-uLow)/uR.y;float n=26.;y=clamp(floor(y*8.+b4(g)*.9)/7.,0.,1.);
@@ -132,13 +135,14 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
  c=mix(c,uStarC,st*max(0.,uNight*1.3-.3)*(.35+.65*h(k+5.))*smoothstep(.1,.9,uRise));   // they fade in with the world
  // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps. They rise up
  // with the world, the far rows first, and the sky darkens to the nearest row's tone toward the bottom, so the city stands on something
- // uTall: 0 on a wide screen to 1 upright, where the rows stand on higher ground and vary less, stacked in the band between the city and the portrait
+ // They stand on the horizon, where the city's ground meets the sky (uHz, in pixels up from the bottom), and the far rows a little higher.
+ // uTall: 0 on a wide screen to 1 upright, where they're a little shorter
  
 #ifdef TOWN
- for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor((uPit-.075)*sp*.8)+floor((1.-up0)*uR.y*.55));
+ for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor(uHz+uR.y*(.04-n*.04))+floor((1.-up0)*uR.y*.55));
   float best=0.,win=0.,red=0.;
   for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id=floor(X/w),lx=X-id*w,r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),cl=.5+.5*sin(id*w*.021+f*2.1)*sin(id*w*.0083+f*4.7+1.);
-   float top=floor(uR.y*(mix(mix(.25,.05,n),mix(.66,.56,n),uTall)+(cl*mix(.19,.11,n)+r1*r1*r1*mix(.2,.26,n))*mix(1.,.45,uTall))),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
+   float top=floor(uR.y*(.02+cl*mix(.1,.07,n)+r1*r1*r1*mix(.1,.14,n))*mix(1.,.75,uTall)),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
    // rooftops: flat, stepped in, tapering to a spire, or cut on the slant
    float t=top;if(r3<.3)t=top-step(hw*.55,dx)*floor(top*.12)-step(hw*.8,dx)*floor(top*.1);else if(r3<.42)t=top+8.-floor(dx)*5.;else if(r3<.5)t=top-floor((lx-a)*.5);
    float in1=step(a,lx)*step(lx,e-1.),b=in1*step(p.y,t),mast=step(dx,.5)*step(p.y,top+5.+floor(r2*9.))*step(.55,fract(r1*43.));
@@ -146,7 +150,7 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
    if(max(b,mast)>.5){best=1.;win=lit;red=mast*(1.-b)*step(top+4.+floor(r2*9.),p.y);}}
   float up=clamp(p.y/(uR.y*mix(.34,.26,n)),0.,1.);vec3 tone=mix(mix(uB,uC,.5),mix(uA,uB,.25),pow(n,.7));
   c=mix(c,tone,best*mix(.6,.92,n));c=mix(c,uStarC,win*up*mix(.22,.5,n));c=mix(c,vec3(.8,.2,.25),red*step(1.5,f)*.7*step(.45,fract(uT*.35+best*f*.23+floor(p.x/w)*.37)));}
- {float fy=(gl_FragCoord.y-uLow)/uR.y;c=mix(c,mix(uA,uB,.25)*.92+c*.08,smoothstep(.3,.02,fy)*smoothstep(.3,1.,uRise));}   // the ground: as dark as the nearest towers
+ {float fy=(g.y-uHz)/uR.y;c=mix(c,mix(uA,uB,.25)*.92+c*.08,smoothstep(.02,-.04,fy)*smoothstep(.3,1.,uRise));}   // below the horizon, while the ground rises in: as dark as the nearest towers
 #endif
  o=vec4(c,0.);}`;
 // specks: one cube per instance, moved entirely in the shader

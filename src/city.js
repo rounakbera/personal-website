@@ -1,4 +1,4 @@
-// The neon city: part Hong Kong, part New York, part Night City. Blocks packed wall to wall, a canal through the middle, more of it hanging upside down beneath.
+// The neon city: part Hong Kong, part New York, part Night City. Blocks packed wall to wall, a canal through the middle, set in a bigger, plainer city (groundCells in worlds.js).
 // A scheme is mostly walls: three plain tones t and four faded paints p (pink, green, cream, brick). Neon is kept for signs: a (with a pale a2), b and c. Then the canal's w and the sky.
 import { Model, rng, hash, hash3 } from './vox.js';
 import { CITY } from './styles.js';
@@ -23,7 +23,7 @@ export function city(W, look) {
   // narrow streets two ways, with a bead of traffic in each lane: pale coming, red going
   each((x, z) => {
     const d = e(x, z), R = river(x, z); if (d < 0) { used[U(x, z)] = 1; return; }
-    const dry = R.d >= 0, i = road(x), j = road(z), st = !plaza(x, z) && (i < 2 || j < 2); for (let y = -4; y <= (dry ? 1 : -1); y++) m.set(x, y, z, y === 1 ? st ? ROAD : R.d < 1 ? PALE : t[0] : y === 0 ? t[1] : t[2]);
+    const dry = R.d >= 0, i = road(x), j = road(z), st = !plaza(x, z) && (i < 2 || j < 2); for (let y = -1; y <= (dry ? 1 : -1); y++) m.set(x, y, z, y === 1 ? st ? ROAD : R.d < 1 ? PALE : t[0] : y === 0 ? t[1] : t[2]);   // only the top shows: the city all round hides the rest
     if (!dry || R.d < 1 || st || d < 1) used[U(x, z)] = 1;
     if (st && R.d >= 1) { if (i < 2 && j > 1) m.set(x, 1, z, i ? LAMP : CREAM, .8, 3, (i ? -z : z) * 5 + hash(x, 3) * 255); else if (j < 2 && i > 1) m.set(x, 1, z, j ? LAMP : CREAM, .8, 3, (j ? -x : x) * 5 + hash(z, 4) * 255); }
   });
@@ -76,11 +76,6 @@ export function city(W, look) {
   };
   marks.forEach((p, i) => { m.cur = i + 1; p.y = 2; p.h = MAKE[kinds[i]](p.x, 2, p.z); }); m.cur = 0;
 
-  /* beneath: the block's roots, towers hanging head down with their own lights */
-  for (let cx = -27; cx < 27; cx += 6) for (let cz = -27; cz < 27; cz += 6) {
-    const X = cx + 2.5, Z = cz + 2.5, q = Math.max(Math.abs(X), Math.abs(Z)) / 27, k = hash(cx, cz, seed), dep = Math.round((1 - q ** 1.7) * 24 * (.5 + k * .7)); if (dep < 2 || e(cx, cz) < 1 || e(cx + 5, cz + 5) < 1) continue;
-    const lo = Math.max(-30, -4 - dep), g = k > .6 ? 1 : 0; tower(m, cx + g, cz + g, cx + 5 - g, cz + 5 - g, lo, -5, k * 20 % 2 | 0, [t[0], t[1], paint[3], t[0], paint[0]][k * 17 % 5 | 0], PANE, GLOW, seed + cx, .35); m.box(cx + 2, lo - 1, cz + 2, cx + 3, lo - 1, cz + 3, k > .5 ? A : B, .8);
-  }
   return { river, e, P };
 }
 
