@@ -79,7 +79,7 @@ The built scripts are ES modules, so the page has to be served over HTTP. The so
 ## Running and checking
 
 - **Run:** `npm run dev` (builds, then Wrangler, same headers and CSP as production), or `python3 -m http.server 8000 -d public` after `npm run build` (no headers, so it won't catch CSP mistakes).
-- **URL hash:** `#city-seed21-neon` pins a world (`island`, `desert`, `alien`, `city`), a seed and a style; any part can be left out. The page never writes to the address bar.
+- **URL hash:** `#city-seed21-neon` pins a world (`island`, `desert`, `alien`, `city`), a seed and a style; any part can be left out, and `-open2` picks the opening move. The page never writes to the address bar.
 - **Visual checks:** headless screenshots with Playwright. Chromium needs `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`. Rendering is in software there, so it says nothing about real frame rates, and two or three pages at once is the limit.
 - `window.__world` is a small hook for those checks: `calm()` (true once everything has settled), `pick(x, y)` (what's under a point), `set({ yaw, pitch, zoom })`, `w()` (the current world), `bench(n)` (milliseconds per frame, drawing n back to back).
 - **Check every time:** all 16 styles; a wide screen, an upright phone (390×780), a landscape phone (844×340) and a tablet; zoomed right out (0.6) and turned round; and that all four links, the head and shuffle can be picked.
@@ -104,7 +104,7 @@ The built scripts are ES modules, so the page has to be served over HTTP. The so
 
 - **Search results show the name and a one-liner.** The `<title>` is "Rounak Bera". The meta description (and `og:description`) is "software engineer · new york city": lowercase, a tag line rather than a sentence, no employer (owner). Open Graph and Twitter tags carry the title, the description and the photo.
 - **The only image meant for search is the photo** (`assets/portrait.jpg`): the plain page's `img`, `og:image`, the `image` of the Person JSON-LD, and the image in `sitemap.xml`. Favicons stay crawlable, since search engines need them for the icon next to the result.
-- **Favicon:** the voxel head, three-quarters on and a little from above, with its pale outline (owner; it replaced seasonal trees). `icons.mjs` draws it from the head model; run it after changing the head.
+- **Favicon:** the voxel head, three-quarters on, facing right and a little from above, with its pale outline (owner; it replaced seasonal trees). `icons.mjs` draws it from the head model; run it after changing the head.
 
 ## Links
 
@@ -120,7 +120,7 @@ The built scripts are ES modules, so the page has to be served over HTTP. The so
 
 ## The worlds
 
-The page opens on a random world, style and seed (each of the sixteen styles as likely; owner's call, replacing the island in the current season). A style in the hash alone means its own world (`#frost` is the alien world). Shuffle picks any world, style and seed, never the world and style already showing.
+The page opens on a random world, style and seed (each of the sixteen styles as likely; owner's call, replacing the island in the current season). A style in the hash alone means its own world (`#frost` is the alien world). Shuffle always picks another world (owner), in any of its styles, with any seed. The camera rotates in on one of four opening moves at random (`OPEN` in `main.js`), each settling at or a little to the left of the opening view, never to the right, which would take the sun off a phone's screen; `-open0` to `-open3` in the hash picks one.
 
 | World (`key`) | Styles | Hour | Notes |
 |---|---|---|---|

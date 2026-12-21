@@ -84,7 +84,11 @@ const go = (o) => { Object.assign(st, o); leaving = true; next = null; const t =
 // how high the tallest landmark's icon reaches, which the portrait has to clear: the most any seed gives, so the view can be framed before the world is built
 const TALL = { island: 37, desert: 38, alien: 38, city: 39 };
 /* ---------- camera ---------- */
-const FOV = .42, YAW0 = Math.PI / 4 - .2, FACE = YAW0 + .16, cam = { yaw: YAW0 - .9, pitch: .12, vy: 0, vp: 0, zoom: 1, dist: 200, ty: 24, idle: 0, to: { t: 0, yaw: YAW0 - .9, pitch: .12, end: YAW0 } };
+const FOV = .42, YAW0 = Math.PI / 4 - .2, FACE = YAW0 + .16, cam = { yaw: 0, pitch: .12, vy: 0, vp: 0, zoom: 1, dist: 200, ty: 24, idle: 0, to: null };
+// the opening move, one of four at random: where the camera starts and where, near the opening view, it settles
+// (yaw: from the opening view's; up: its tilt; len: seconds). For checks, -open0 to -open3 in the hash picks one
+const OPEN = [{ yaw: -.9, up: .12, end: 0 }, { yaw: .95, up: .14, end: -.07 }, { yaw: -.4, up: .95, end: -.06, len: 2.6 }, { yaw: -2.1, up: .2, end: -.1, len: 3 }];   // ends: never to the right, which would take the sun off a phone's screen
+{ const n = /-open(\d)/.exec(first.hash)?.[1], o = OPEN[n ? n % OPEN.length : Math.floor(Math.random() * OPEN.length)]; cam.yaw = YAW0 + o.yaw; cam.pitch = o.up; cam.to = { t: 0, yaw: cam.yaw, pitch: o.up, end: YAW0 + o.end, len: o.len }; }
 let vw = 1, vh = 1, narrow = false, G = { y: 52 }, SKY = null, glide = null;
 const eyeAt = (yaw, pitch, d, ty) => [Math.sin(yaw) * Math.cos(pitch) * d, ty + Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d];
 const vpAt = (eye, ty) => { const p = M4.persp(FOV, vw / vh, 8, 900); return M4.mul(p, M4.look(eye, [0, ty, 0])); };
@@ -178,9 +182,9 @@ MAIL.el.addEventListener('click', async () => {
   say(ok ? 'ok' : 'no');
 });
 const PLACE = { island: 'Island', desert: 'Ruins', alien: 'Alien world', city: 'City' };   // said aloud to screen readers
-// anywhere, in any style, as long as it isn't what's already on screen
+// another world (never the one on screen), in any of its styles
 MIX.el.addEventListener('click', () => {
-  const any = (l) => l[Math.floor(Math.random() * l.length)]; let w, k; do { w = any(Object.keys(WORLDS)); k = any(WORLDS[w].looks)[0]; } while (w === st.world && k === look());
+  const any = (l) => l[Math.floor(Math.random() * l.length)]; let w, k; do { w = any(Object.keys(WORLDS)); k = any(WORLDS[w].looks)[0]; } while (w === st.world);
   LOOK[w] = k; go({ world: w, seed: 1 + Math.floor(Math.random() * 99999) }); $('#status').textContent = `${PLACE[w]}, ${WORLDS[w].looks.find(([q]) => q === k)[1]}`;
 });
 let spin = 0;
