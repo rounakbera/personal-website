@@ -10,7 +10,7 @@ const m = headModel(), at = (x, y, z) => { x -= m.ox; y -= m.oy; z -= m.oz; retu
 const cells = []; for (let x = m.ox; x < m.ox + m.nx; x++) for (let y = m.oy; y < m.oy + m.ny; y++) for (let z = m.oz; z < m.oz + m.nz; z++) if (at(x, y, z)) cells.push([x, y, z, at(x, y, z)]);
 const mid = [0, 1, 2].map((k) => cells.reduce((s, c) => s + c[k], 0) / cells.length), gold = cells.filter((c) => (c[3] & 0xffffff) === 0xe3c172);
 const face = Math.atan2(gold.reduce((s, c) => s + c[0], 0) / gold.length - mid[0], gold.reduce((s, c) => s + c[2], 0) / gold.length - mid[2]);
-const yaw = face + .62, pitch = .32;   // three-quarters on, the face turned to the viewer's left, looked at a little from above
+const yaw = face - .62, pitch = .32;   // three-quarters on, the face turned to the viewer's right, looked at a little from above
 // the view: d points from the eye into the scene; r and u span the picture
 const d = [-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)], r = [Math.cos(yaw), 0, -Math.sin(yaw)], u = [d[1] * r[2] - d[2] * r[1], d[2] * r[0] - d[0] * r[2], d[0] * r[1] - d[1] * r[0]].map((v) => -v);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
