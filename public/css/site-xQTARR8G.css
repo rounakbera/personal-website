@@ -1,0 +1,39 @@
+/* One fixed screen: a canvas that fills it, with invisible links laid over the voxel icons by js/main.js. */
+:root { color-scheme: light; --hi: #fff6dd; --ink: #262b44; }
+*, *::before, *::after { box-sizing: border-box; }
+/* the opening sky (the island at three in the afternoon), so the page is never blank while the world is being built.
+   main.js keeps html's colour the same as the top of the sky: Safari tints its bars with it */
+html { background-color: #3a7ed5; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: linear-gradient(#3a7ed5, #74abe4 50%, #d2d5cb); color: var(--ink); font: 18px/1.5 ui-monospace, "Courier New", monospace; }
+[hidden] { display: none !important; }
+
+.stage { position: fixed; top: 0; left: 0; width: 100%; height: 100%; height: 100lvh; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.drag .stage, .drag .stage * { cursor: grabbing !important; }
+canvas { position: absolute; left: 0; display: block; image-rendering: crisp-edges; image-rendering: pixelated; }
+h1, #status { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.hit { position: absolute; left: 0; top: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; visibility: hidden; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+/* Safari on iPhone (main.js adds .bleed): the page is --off taller than the screen and parked at that scroll offset, so Safari draws the
+   canvas behind its status bar and toolbar. Fixed sizes only (svh, lvh), so hiding the toolbar moves nothing */
+.bleed { height: auto; overflow-y: scroll; }
+.bleed body { height: auto; min-height: calc(100lvh + var(--off)); overflow: visible; }
+.bleed .stage { position: absolute; top: var(--off); height: 100svh; overflow: visible; overflow-x: clip; }
+.hit:focus-visible { outline: 3px dashed var(--hi); outline-offset: 3px; }
+
+/* the plain page: for browsers without scripts or WebGL 2 (boot.js adds .flat), and the only place the photo shows */
+.plain { display: none; }
+.flat .stage { display: none; }
+.flat, .flat body { height: auto; min-height: 100%; overflow: auto; }
+.flat main { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+.flat .plain { display: contents; }
+.flat h1 { position: static; width: auto; height: auto; overflow: visible; clip-path: none; order: 1; font-size: 32px; line-height: 1.2; }
+.plain img { border: 6px solid var(--hi); }
+.plain ul { order: 2; list-style: none; margin: 0; padding: 0; }
+.plain a { display: inline-block; padding: 8px; color: inherit; }
+@media (scripting: none) {
+  .stage { display: none; }
+  html, body { height: auto; min-height: 100%; overflow: auto; }
+  main { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+  .plain { display: contents; }
+  h1 { position: static; width: auto; height: auto; overflow: visible; clip-path: none; order: 1; font-size: 32px; line-height: 1.2; }
+}

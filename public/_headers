@@ -7,16 +7,16 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Cross-Origin-Opener-Policy: same-origin
 
-# the page: only its own files run. The one inline script (the backdrop in <head>) is allowed by its hash, so
-# editing it means updating the hash here (the console names the hash it expected). Inline style attributes stay
-# allowed for the name SVGs' --r; images may be data: URLs (shimmer strip, parchment grain). Cloudflare Web Analytics
-# (injected by Cloudflare for browsers) loads its beacon from static.cloudflareinsights.com and reports to /cdn-cgi/rum on this domain (or cloudflareinsights.com).
+# the page: only its own files run, with no inline scripts or styles and nothing from elsewhere. Cloudflare Web Analytics (injected
+# by Cloudflare for browsers) loads its beacon from static.cloudflareinsights.com and reports to /cdn-cgi/rum on this domain (or cloudflareinsights.com).
 /
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-LJ6XD6DXqV50RHZpfwqOvMWflvpiZO+UUNn+gYrszEE=' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; style-src-elem 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; style-src 'self'; img-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
-# the pixel-art portrait stays out of image search; the photo (assets/portrait.jpg) is the one image meant to be found
-/assets/portrait-pixel.png
-  X-Robots-Tag: noindex
+# scripts and styles are named after their content (build.mjs), so a browser can keep them for good: a new version has new names
+/js/*
+  Cache-Control: public, max-age=31536000, immutable
+/css/*
+  Cache-Control: public, max-age=31536000, immutable
 
 # the résumé is fetched only when its button is clicked, and stays out of search results (name only, see AGENTS.md)
 /rounakbera_resume.pdf

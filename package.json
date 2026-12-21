@@ -1,12 +1,17 @@
 {
   "name": "personal-website",
   "private": true,
-  "description": "Rounak Bera's pixel-forest personal website: static files in public/, deployed as a Cloudflare Worker with static assets.",
+  "description": "Rounak Bera's voxel-world personal website: sources in src/, built into public/ (committed), deployed as a Cloudflare Worker with static assets.",
+  "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "build": "node build.mjs",
+    "check": "node build.mjs --check && node perf/mesh.mjs",
+    "perf": "node perf/run.mjs",
+    "dev": "node build.mjs && wrangler dev",
+    "deploy": "node build.mjs --check && wrangler deploy"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "wrangler": "^4.147.0"
   }
 }
