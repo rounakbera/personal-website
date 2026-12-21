@@ -229,7 +229,7 @@ const tick = (ms) => {
   }
   // the sun, or the alien world's ringed planet: so far off that turning the world barely moves it, at the stars' own slow pace.
   // It only falls behind once the visitor has turned well away, and is back in place after a full turn
-  if (orb) objs.push({ mesh: W.world === 'alien' ? giant : W.world === 'desert' ? sunRed : sun, m: M4.trs(orb.p, cam.yaw - orb.off + (W.world === 'alien' ? T * .03 - YAW0 : 0), SKY.orb.s * ease, 0), shadow: false, fill: .25, flat: W.world === 'alien' ? 0 : 1, line: W.world === 'alien', grad: W.world === 'desert' ? [orb.p[1], SKY.orb.s * ease * 5.2] : null });
+  if (orb) objs.push({ mesh: W.world === 'alien' ? giant : W.world === 'desert' ? sunRed : sun, m: M4.trs(orb.p, cam.yaw - orb.off + (W.world === 'alien' ? T * .03 - YAW0 : 0), SKY.orb.s * ease, 0), shadow: false, fill: .25, flat: W.world === 'alien' ? 0 : 1, line: W.world === 'alien', grad: W.world === 'desert' ? [orb.p[1], SKY.orb.s * ease * 5.2] : null, back: !!(W.D.sea || W.D.ground) });
   // portrait, name and icons are fixed to the world like everything else in it: turning it turns them. A click on the portrait spins it once
   spin = Math.max(0, spin - dt); popped = Math.max(popped, smooth(.35, .95, intro)); const pop = popped, whirl = (s) => s > 0 ? (1 - s ** 3) * TAU : 0;
   const { hp, np, hc, ns } = SKY, side = Math.abs(Math.cos(cam.yaw - FACE));   // side: how square-on the lettering is
@@ -271,12 +271,15 @@ const tick = (ms) => {
   // where the city's ground (its top at 2) meets the sky, as the water shader cuts it: how far ahead of the camera (X), and so in
   // pixels up from the bottom of the visible rows; and how far that is beyond the middle (for the skyline's turning)
   // the colour just above that edge, for the water shader's haze: the nearest towers in the city, otherwise the sky's band there
-  const hzC = (S, y) => { if (W.world === 'city') return mix(S.A, S.B, .25).map((v) => v / 255); y = clamp(Math.floor((y + .02) * 8) / 7, 0, 1); return (y > .5 ? mix(S.B, S.A, (y - .5) * 2) : mix(S.C, S.B, y * 2)).map((v) => v / 255); };
+  // (the island's haze is the sky's own dithered bands, worked out in the final pass)
+  const hzC = (S) => mix(S.A, S.B, .25).map((v) => v / 255);
+  // the skyline's rings: the eye along the ground, and which way the screen's leftmost and rightmost columns look at the horizon row
+  const rays = () => { const f = M4.look(eye, [0, ty, 0]), k = Math.tan(FOV / 2), ny = horizon() / view.rows * 2 - 1, at = (nx) => [0, 1, 2].map((i) => -f[i * 4 + 2] + f[i * 4] * nx * k * vw / vh + f[i * 4 + 1] * ny * k); return { uEyeH: [eye[0], eye[2]], uDL: at(-1), uDR: at(1) }; };
   const X = Math.max((eye[1] - 2) / uTan, fl + uCut), horizon = (y = 2) => (M4.pt(VP, [eye[0] + uFwd[0] * X, y, eye[2] + uFwd[1] * X])[1] * .5 + .5) * view.rows;
-  const uHzY = view.below + horizon(D.ground ? 2 : .5), haze = W.water && { uHzY, uBand: .028 * view.rows / 2 / Math.tan(FOV / 2), uHzC: hzC(S, horizon() / view.rows) };
+  const uHzY = view.below + horizon(D.ground ? 2 : .5), haze = W.water && { uHzY, uBand: .028 * view.rows / 2 / Math.tan(FOV / 2), uHzC: hzC(S), uHzK: W.world === 'city' ? 1 : 0, uLow: view.below, uRows: view.rows, uSA: S.A.map((v) => v / 255), uSB: S.B.map((v) => v / 255), uSC: S.C.map((v) => v / 255) };
   R.frame({ g, objs, lm, view, haze, city: W.world === 'city', shadowKey: W.id + ':' + Math.round(intro * 12), bloom: lerp(0, .6, night),
     water: W.water && { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uFwd, uCut: X - fl, uWE: D.we, uG: ground(W) } },
-    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uHz: horizon(), uTurn: [cam.yaw * view.rows / 2 / Math.tan(FOV / 2), fl, X - fl], uTall: 1 - smooth(.6, 1.1, vw / vh), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
+    sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uHz: horizon(), ...rays(), uTall: 1 - smooth(.6, 1.1, vw / vh), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };
 let firstWorld = null; W = stub(st.world, look(), st.seed); fit();

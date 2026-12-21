@@ -132,7 +132,7 @@ void main(){
 const VS2 = `#version 300 es
 void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,.9999,1.);}`;
 const FSKY = `#version 300 es
-precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown,uRise,uTall,uHz; uniform vec3 uTurn; uniform vec3 uStarC; out vec4 o;   // uRise: 0 to 1 as the world arrives, back to 0 as it goes
+precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown,uRise,uTall,uHz; uniform vec2 uEyeH; uniform vec3 uDL,uDR; uniform vec3 uStarC; out vec4 o;   // uRise: 0 to 1 as the world arrives, back to 0 as it goes
 float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.5;}
 void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCoord.y-uLow)/uR.y;float n=26.;y=clamp(floor(y*8.+b4(g)*.9)/7.,0.,1.);
@@ -144,14 +144,15 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
  // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps. They rise up
  // with the world, the far rows first, and the sky darkens to the nearest row's tone toward the bottom, so the city stands on something
  // They stand on the horizon, where the city's ground meets the sky (uHz, in pixels up from the bottom), and the far rows a little higher,
- // and turn with the world as things that far would: by their distance (far) over that plus the camera's from the middle, so the
- // far rows turn the most (uTurn: the turn in pixels, the camera's distance from the middle, the horizon's beyond it)
+ // Each row is a ring of towers round the city, the far rows bigger rings: a column of the screen looks along a ray (uDL to uDR
+ // across the screen, from the eye at uEyeH), which meets the ring at an angle round it, and that picks the tower. So they turn,
+ // tilt and near as real towers would, the far rows turning the most; a whole number of towers goes round each ring
  // uTall: 0 on a wide screen to 1 upright, where they're a little shorter
  
 #ifdef TOWN
- for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);float far=uTurn.z*(1.+(1.-n)*2.5);vec2 p=vec2(g.x+9000.+f*37.+floor(uTurn.x*far/(far+uTurn.y)),g.y-floor(uHz+uR.y*(.04-n*.04))+floor((1.-up0)*uR.y*.55));
+ for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);float Rs=500.*pow(5.,1.-n),Kf=uR.y*.5/.21316*Rs/(Rs+250.),N=floor(6.2832*Kf/w+.5),P=N*w;vec2 d=normalize(mix(uDL.xz,uDR.xz,(g.x+.5)/uR.x));float b=dot(uEyeH,d),sr=-b+sqrt(max(0.,b*b-dot(uEyeH,uEyeH)+Rs*Rs));vec2 at=uEyeH+d*sr;vec2 p=vec2(fract(atan(at.y,at.x)/6.2832)*P+f*37.,g.y-floor(uHz+uR.y*(.04-n*.04))+floor((1.-up0)*uR.y*.55));
   float best=0.,win=0.,red=0.;
-  for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id=floor(X/w),lx=X-id*w,r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),cl=.5+.5*sin(id*w*.021+f*2.1)*sin(id*w*.0083+f*4.7+1.);
+  for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id0=floor(X/w),lx=X-id0*w,id=mod(id0,N),r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),a1=6.2832*max(1.,floor(.021*P/6.2832+.5))/P,a2=6.2832*max(1.,floor(.0083*P/6.2832+.5))/P,cl=.5+.5*sin(id*w*a1+f*2.1)*sin(id*w*a2+f*4.7+1.);
    float top=floor(uR.y*(.02+cl*mix(.1,.07,n)+r1*r1*r1*mix(.1,.14,n))*mix(1.,.75,uTall)),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
    // rooftops: flat, stepped in, tapering to a spire, or cut on the slant
    float t=top;if(r3<.3)t=top-step(hw*.55,dx)*floor(top*.12)-step(hw*.8,dx)*floor(top*.1);else if(r3<.42)t=top+8.-floor(dx)*5.;else if(r3<.5)t=top-floor((lx-a)*.5);
@@ -181,8 +182,9 @@ void main(){float q=aR.y*6.28,p=fract(uT*aR.x+aR.y*7.),r=fract(aR.y*37.),sz=uSz*
 const FP = COMMON + `flat in vec3 vC;out vec4 o;void main(){o=vec4(outc(vC),.4);}`;   // .4: no outline round anything this small
 // the lit parts of a scene, blurred, for bloom
 const FBR = `#version 300 es
-precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];uniform int uN;uniform float uHzY,uBand;uniform vec3 uHzC;out vec4 o;
+precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];uniform int uN;uniform float uHzY,uBand,uHzK,uLow,uRows;uniform vec3 uHzC,uSA,uSB,uSC;out vec4 o;
 const vec2 O[12]=vec2[12](vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1),vec2(2,0),vec2(-2,0),vec2(0,2),vec2(0,-2),vec2(1,1),vec2(1,-1),vec2(-1,1),vec2(-1,-1));   // the icons' outline: one pixel out, then two
+float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.5;}
 float bay(vec2 p){int x=int(p.x)&1,y=int(p.y)&1;return x==y?(x==0?.1:.6):(x==0?.85:.35);}
 float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*900./(908.-d*892.);}
 void main(){vec2 u=gl_FragCoord.xy*uD;
@@ -197,7 +199,7 @@ void main(){vec2 u=gl_FragCoord.xy*uD;
   if(s.a>.6){float d=z(u),m=0.;m=max(m,z(u+vec2(uD.x,0.))-d);m=max(m,z(u-vec2(uD.x,0.))-d);m=max(m,z(u+vec2(0.,uD.y))-d);m=max(m,z(u-vec2(0.,uD.y))-d);if(m>uLine)c=s.a<.8?vec3(.35,.41,.53):c*.52;}
   // a haze over the sea's or the city's last stretch before its edge (uHzY), in the colour just above it, dithered in: as fog
   // hides the end of the ground in a game, without costing the water shader anything
-  if(abs(s.a-.9)<.02){float k=(gl_FragCoord.y-uHzY)/uBand+1.;if(k>0.){ivec2 i=ivec2(gl_FragCoord.xy)&3;int x=i.x^i.y;float t=float((x&1)<<3|(i.y&1)<<2|(x&2)|(i.y&2)>>1);if(k*k*(3.-2.*k)>(t+.5)/16.)c=uHzC;}}
+  if(abs(s.a-.9)<.02){float k=(gl_FragCoord.y-uHzY)/uBand+1.;if(k>0.){ivec2 i=ivec2(gl_FragCoord.xy)&3;int x=i.x^i.y;float t=float((x&1)<<3|(i.y&1)<<2|(x&2)|(i.y&2)>>1);if(k*k*(3.-2.*k)>(t+.5)/16.){if(uHzK>.5)c=uHzC;else{float y=clamp(floor(((uHzY-uLow)/uRows+.01)*8.+b4(floor(gl_FragCoord.xy-vec2(0.,uLow)))*.9)/7.,0.,1.);o=vec4(y>.5?mix(uSB,uSA,(y-.5)*2.):mix(uSC,uSB,y*2.),1.);return;}}}}   // on the island, the sky's own dithered bands just above the line
   vec3 b=c;float bd=9.;for(int i=0;i<uN;i++){vec3 e=uPal[i]-c;float rm=(uPal[i].r+c.r)*.5;float k=(2.+rm)*e.r*e.r+4.*e.g*e.g+(3.-rm)*e.b*e.b;if(k<bd){bd=k;b=uPal[i];}}
   o=vec4(b,1.);}
 #endif
@@ -295,7 +297,10 @@ export function Renderer(cv) {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shT);
     use(PM, { ...g, uSh: 0, uLm: S.lm });
     const draw = (o) => { use(PM, { uM: o.m, uWorld: o.world ? 1 : 0, uFill: o.fill || 0, uFlat: o.flat || 0, uBlock: o.block ? 1 : 0, uGrad: o.grad || [0, 0], uAlpha: o.ghost ? .15 : o.icon ? .5 : o.block ? .55 : o.line === false ? .4 : o.rim ? .7 : 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); };
-    for (const o of objs) if (!o.top) draw(o);
+    // the sun or moon, where there's a sea or a city all round, is drawn first and then forgotten by the depth test, as if it were
+    // endlessly far: the sea covers it wherever it's in front
+    if (objs.some((o) => o.back)) { for (const o of objs) if (o.back) draw(o); gl.clear(gl.DEPTH_BUFFER_BIT); }
+    for (const o of objs) if (!o.top && !o.back) draw(o);
     // the sea and the city's ground are drawn with uIn at 1 while the intro runs, so they don't rise in (uFade: its own progress)
     if (water && water.mesh.n && done('water')) {
       use(P.water, { ...g, ...water.u, uSh: 0, uFade: g.uIn }); let up = true; for (const d of water.mesh.draws) { if (d.up !== up && g.uIn < 1) { up = d.up; gl.uniform1f(P.water.u.uIn.l, up ? g.uIn : 1); } gl.bindVertexArray(d.vao); gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, d.n); }
