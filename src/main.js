@@ -87,7 +87,8 @@ const TALL = { island: 37, desert: 38, alien: 38, city: 39 };
 const FOV = .42, YAW0 = Math.PI / 4 - .2, FACE = YAW0 + .16, cam = { yaw: YAW0 - .9, pitch: .12, vy: 0, vp: 0, zoom: 1, dist: 200, ty: 24, idle: 0, to: { t: 0, yaw: YAW0 - .9, pitch: .12, end: YAW0 } };
 let vw = 1, vh = 1, narrow = false, G = { y: 52 }, SKY = null, glide = null;
 const eyeAt = (yaw, pitch, d, ty) => [Math.sin(yaw) * Math.cos(pitch) * d, ty + Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d];
-const vpAt = (eye, ty) => { const p = M4.persp(FOV, vw / vh, 8, 900); return M4.mul(p, M4.look(eye, [0, ty, 0])); };
+// near 8, far 30000: far enough for the sea's horizon (gl.js's final pass knows these two)
+const vpAt = (eye, ty) => { const p = M4.persp(FOV, vw / vh, 8, 3e4); return M4.mul(p, M4.look(eye, [0, ty, 0])); };
 let px = 3, real = 0; const ZOOM0 = .6;   // the furthest out it zooms
 let view = { above: 0, rows: 1, below: 0 }, fitted = '';   // in art pixels: the visible rows, and how many more are drawn over and under them
 // the same picture on the taller canvas
@@ -266,14 +267,12 @@ const tick = (ms) => {
     const box = (o, a, b) => { const s = Math.hypot(o.m[0], o.m[1], o.m[2]), p = [o.m[12], o.m[13], o.m[14]]; return { lo: p.map((v, i) => v + a[i] * s), hi: p.map((v, i) => v + b[i] * s), hit: null }; }, f = M4.look(eye, [0, ty, 0]);
     cast = { eye, name: icons[icons.length - 1], r: [f[0], f[4], f[8]], u: [f[1], f[5], f[9]], f: [-f[2], -f[6], -f[10]], icons, boxes: objs.flatMap((o) => clouds.some((c) => c.mesh === o.mesh) ? [W.world === 'alien' ? box(o, [-4, -4, -4], [4, 4, 4]) : W.world === 'city' ? box(o, [-11, -5, -4], [11, 4, 4]) : box(o, [-6, 0, -6], [6, 4, 6])] : o.mesh === mover ? [W.mover === 'ufo' ? box(o, [-5, -2, -5], [5, 3, 5]) : box(o, [-3, -1, -3], [3, 9, 3])] : []) };
   }
-  const D = W.D, wc = D.water(W.look), uSea = D.sea || D.ground ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0;
-  // where the city's ground meets the sky, in pixels up from the bottom of the visible rows: the highest any of it reaches on screen,
-  // straight out from the eye, as the water shader bends it away (its drop)
-  const horizon = () => { const l = Math.hypot(eye[0], eye[2]), dx = -eye[0] / l, dz = -eye[2] / l; let top = -1;
-    for (let r = 30; r < 440; r += 6) { const far = Math.max(0, r - 32), y = 2 - Math.floor(far * far * .0062 * uSea * 2) / 2, p = M4.pt(VP, [dx * r, y, dz * r]); if (p[3] > 0) top = Math.max(top, p[1]); }
-    return (top * .5 + .5) * view.rows; };
+  const D = W.D, wc = D.water(W.look), uSea = D.sea || D.ground ? clamp((cam.zoom * 1.7 / Math.max(1.7, vw / vh)) ** 2, .2, 1) : 0, fl = Math.hypot(eye[0], eye[2]), uFwd = [-eye[0] / fl, -eye[2] / fl];
+  // where the city's ground meets the sky, in pixels up from the bottom of the visible rows: the highest it reaches on screen, straight
+  // ahead, as the water shader bends it away (its drop)
+  const horizon = () => { let top = -1; for (let r = 30; r < 3000; r *= 1.04) { const far = Math.max(0, r - 32), p = M4.pt(VP, [uFwd[0] * r, 2 - Math.floor(far * far * .0062 * uSea * 2) / 2, uFwd[1] * r]); if (p[3] > 0) top = Math.max(top, p[1]); } return (top * .5 + .5) * view.rows; };
   R.frame({ g, objs, lm, view, city: W.world === 'city', shadowKey: W.id + ':' + Math.round(intro * 12), bloom: lerp(0, .6, night),
-    water: W.water && { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea, uWE: D.we, uG: ground(W) } },
+    water: W.water && { mesh: W.water, u: { uW: new Float32Array([...hx(wc[0]), ...hx(wc[1]), ...hx(wc[2]), ...hx(wc[3])]), uWave: D.wave, uSea, uFwd, uWE: D.we, uG: ground(W) } },
     sky: { uA: S.A.map((v) => v / 255), uB: S.B.map((v) => v / 255), uC: S.C.map((v) => v / 255), uPx: 1, uNight: W.world === 'city' ? 0 : night, uT: T, uYaw: -cam.yaw * .25, uPit: cam.pitch * .25, uStar: 1, uTown: W.world === 'city' ? 1 : 0, uRise: smooth(.05, .9, intro), uHz: horizon(), uTall: 1 - smooth(.6, 1.1, vw / vh), uStarC: mix(S.B.map((v) => v / 255), W.world === 'city' ? CITY[W.look].far : [1, .97, .88], swap ? turn : 1) },
     pal: W.pal, specks: intro > .8 ? W.specks : null });
 };

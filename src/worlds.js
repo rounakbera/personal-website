@@ -23,7 +23,10 @@ function riverCells(is, yOff, fall, off) {
   for (const c of at.values()) c.sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => { const X = c.x + a, Z = c.z + b; if (X < -H || X >= H || Z < -H || Z >= H || off?.(X, Z)) return c.y - fall; return at.has(key(X, Z)) ? c.y - 2 : null; });
   return [...at.values()];
 }
-// the sea: fine cells near the land, coarser ones out to the horizon (the shader bends it over the edge of the world)
+// past the coarsest cells, flat to the horizon in a few big squares: rings of twelve, each twice the last, so the sea or the city
+// meets the sky in a straight line
+const farCells = (c) => { const out = []; for (let H = 424; H < 3e4; H *= 2) for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) if (i < -1 || i > 0 || j < -1 || j > 0) out.push({ ...c, x: i * H, z: j * H, w: H, sides: [null, null, null, null] }); return out; };
+// the sea: fine cells near the land, coarser ones out to the edge of the world, then flat to the horizon
 function seaCells(hAt, river, e) {
   const at = new Map(), key = (x, z) => x * 1000 + z, R = 40; let q = [];
   for (let x = -R; x < R; x++) for (let z = -R; z < R; z++) if (hAt(x, z) < 0) { const v = river(x, z), inland = e(x, z) > 0; at.set(key(x, z), { x, z, w: 1, y: .5, sea: inland ? 0 : 1, shore: 99, s: v.s, acr: v.a }); }
@@ -32,8 +35,8 @@ function seaCells(hAt, river, e) {
   while (q.length) { const n = []; for (const c of q) for (const [a, b] of N) { const o = at.get(key(c.x + a, c.z + b)); if (o && o.shore > c.shore + 1) { o.shore = c.shore + 1; n.push(o); } } q = n; }
   for (const c of at.values()) c.sides = N.map(([a, b]) => Math.abs(c.x + a + .5) > R || Math.abs(c.z + b + .5) > R || at.has(key(c.x + a, c.z + b)) ? c.y - 2 : null);
   const out = [...at.values()];
-  for (const [lo, hi, w] of [[40, 72, 2], [72, 168, 4], [168, 424, 8]]) for (let x = -hi; x < hi; x += w) for (let z = -hi; z < hi; z += w) { const r = Math.hypot(x, z); if (r > hi + 8 || (x >= -lo && x < lo && z >= -lo && z < lo && (w < 4 || r < lo + 8 - w))) continue; const y = .5, d = y - w * (w > 4 ? 4 : 2); out.push({ x, z, w, y, sea: 1, shore: r - 24, s: 0, acr: 0, sides: [x >= 0 ? d : null, x < 0 ? d : null, z >= 0 ? d : null, z < 0 ? d : null] }); }
-  return out;
+  for (const [lo, hi, w] of [[40, 72, 2], [72, 168, 4], [168, 424, 8]]) for (let x = -hi; x < hi; x += w) for (let z = -hi; z < hi; z += w) { const r = Math.hypot(x, z); if ((r > hi + 8 && hi < 424) || (x >= -lo && x < lo && z >= -lo && z < lo && (w < 4 || r < lo + 8 - w))) continue; const y = .5, d = y - w * (w > 4 ? 4 : 2); out.push({ x, z, w, y, sea: 1, shore: r - 24, s: 0, acr: 0, sides: [x >= 0 ? d : null, x < 0 ? d : null, z >= 0 ? d : null, z < 0 ? d : null] }); }
+  return [...out, ...farCells({ y: .5, sea: 1, shore: 999, s: 0, acr: 0 })];
 }
 
 /* ---------- plants ---------- */
@@ -229,8 +232,8 @@ function town(seed, look) {
   return { ...W, river, cells: [...canal, ...groundCells(seed, river, e)], mover: 'cars', P };
 }
 // the rest of the city, all round it to the horizon: low, plain blocks and the streets between them, and the canal running on. Drawn
-// with the water (sea 2: ground), so it costs no shader of its own: fine cells near, coarser ones out to the horizon, where the
-// shader bends it away as it does the sea. shore is 0 for a street and 1 for a roof, s a shade. Sides only where a cell stands
+// with the water (sea 2: ground), so it costs no shader of its own: fine cells near, coarser ones further out, then flat to the
+// horizon, as the sea is. shore is 0 for a street and 1 for a roof, s a shade. Sides only where a cell stands
 // above what's beside it
 function groundCells(seed, river, e) {
   const S = 2, out = [], at = new Map(), key = (x, z) => x * 1000 + z, road = (v) => ((v + 34) % 12 + 12) % 12, N = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -244,12 +247,12 @@ function groundCells(seed, river, e) {
   // the coarser rings, out to the horizon: a block or a gap per cell, with the canal still running through
   const rings = { 2: new Map(), 4: new Map(), 8: new Map() };
   for (const [lo, hi, w] of [[40, 72, 2], [72, 168, 4], [168, 424, 8]]) for (let x = -hi; x < hi; x += w) for (let z = -hi; z < hi; z += w) {
-    const r = Math.hypot(x, z); if (r > hi + 8 || (x >= -lo && x < lo && z >= -lo && z < lo && (w < 4 || r < lo + 8 - w))) continue;
+    const r = Math.hypot(x, z); if ((r > hi + 8 && hi < 424) || (x >= -lo && x < lo && z >= -lo && z < lo && (w < 4 || r < lo + 8 - w))) continue;
     const R = river(x + w / 2, z + w / 2); if (Math.abs(R.a) < 3.1 + w * .35) { out.push({ x, z, w, y: .5, sea: 0, shore: 99, s: R.s, acr: R.a, sides: [null, null, null, null] }); continue; }
     const q = hash3(x, z, w, seed), h = q < .3 ? 0 : 1 + Math.floor(((q - .3) / .7) ** 2 * 4); rings[w].set(key(x, z), add(x, z, w, S + h, h ? 1 : 0, hash3(x, z, 5, seed)));
   }
   for (const [w, ring] of Object.entries(rings)) for (const c of ring.values()) c.sides = N.map(([a, b]) => { const o = ring.get(key(c.x + a * w, c.z + b * w)), below = o ? o.y : S - 3; return below < c.y ? below : null; });
-  return out;
+  return [...out, ...farCells({ y: S, sea: 2, shore: 1, s: .25, acr: 0 })];
 }
 
 

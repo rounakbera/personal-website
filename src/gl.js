@@ -85,15 +85,17 @@ precision mediump float; void main(){}`;
 // ends and aD which way it faces (only the sides the cell has: the shape's side n is the cell's nth)
 const VW = COMMON + `
 layout(location=0) in vec4 aT0; layout(location=1) in vec4 aC; layout(location=2) in vec4 aM; layout(location=3) in vec4 aS; layout(location=4) in vec4 aD;
-uniform float uWave,uSea; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
+uniform float uWave,uSea; uniform vec2 uFwd; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
 void main(){
  vec4 aT=aT0; int ni=int(aT.w); float bot=0.; if(ni>=10){int j=ni-10; bot=aS[j]; ni=int(aD[j]); float t=aT.x; aT.xy=ni==0?vec2(1,t):ni==1?vec2(0,t):ni==4?vec2(t,1):vec2(t,0); aT.w=float(ni);}
  vec4 aP=vec4(aC.x+aT.x*aC.z,aT.z>.5?aC.w:bot,aC.y+aT.y*aC.z,aT.z); vec2 aQ=aC.xy+aC.z*.5; float aN=aT.w;
  float shore=aM.x,sea=aM.z; float h=0.;
-if(sea>1.5)h=0.;   // the city's ground stands still
+if(sea>1.5||aC.z>100.)h=0.;   // the city's ground stands still, and so does the sea's far plain
  else if(sea>.5){float a=sin(shore*.75+uT*1.1+sin(aQ.x*.11+aQ.y*.07)*1.6);float b=sin(aQ.x*.23+aQ.y*.31-uT*.8);h=(a*.8*smoothstep(0.,3.,shore)*smoothstep(30.,12.,shore)+b*.6)*uWave;}
  else h=sin(aM.y*.5-uT*2.)*.35*uWave;
- h=floor(h+.5)*.5; float far=max(0.,length(aQ)-32.); float drop=floor(far*far*.0062*uSea*2.)/2.; vH=h;
+ // the sea, and the city's ground, bend away with distance straight ahead (uFwd: the view's direction along the ground), so they meet the
+ // sky in a straight line; each cell drops whole, by its middle, except the far plains, which bend
+ h=floor(h+.5)*.5; float far=max(0.,dot(aC.z>100.?aP.xz:aQ,uFwd)-32.); float drop=floor(far*far*.0062*uSea*2.)/2.; vH=h;
  float y=(aP.w>.5?aP.y+h:aP.y)-drop; vDrop=aP.w>.5?0.:aP.y;
  vec3 w=vec3(aP.x,y,aP.z); w.y+=intro(aQ); vW=w; vQ=aQ; vM=aM; vNi=int(aN); gl_Position=uVP*vec4(w,1.);}`;
 const FW = FRAG + `
@@ -174,7 +176,7 @@ const FBR = `#version 300 es
 precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];uniform int uN;out vec4 o;
 const vec2 O[12]=vec2[12](vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1),vec2(2,0),vec2(-2,0),vec2(0,2),vec2(0,-2),vec2(1,1),vec2(1,-1),vec2(-1,1),vec2(-1,-1));   // the icons' outline: one pixel out, then two
 float bay(vec2 p){int x=int(p.x)&1,y=int(p.y)&1;return x==y?(x==0?.1:.6):(x==0?.85:.35);}
-float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*900./(908.-d*892.);}
+float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*3e4/(30008.-d*29992.);}   // depth, back to distance (main.js: near 8, far 30000)
 void main(){vec2 u=gl_FragCoord.xy*uD;
 #ifdef BLOOM
  if(uMode<.5){vec3 c=texture(uX,u).rgb;float m=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b));o=vec4(c*smoothstep(.72,1.,m)*(.25+.75*smoothstep(.1,.5,m-n)),1.);}
