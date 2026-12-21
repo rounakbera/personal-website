@@ -33,7 +33,7 @@ Rounak Bera's one-page personal website. A small voxel world floats on the scree
 ```
 src/                    the scripts and styles, as written (bundled into public/js/ and public/css/ by build.mjs)
   site.css              all styles
-  boot.js               seasonal favicon; picks the first world (choose.js) and gives the page its sky; starts main.js, or shows the plain page if it can't run
+  boot.js               picks the first world (choose.js) and gives the page its sky; starts main.js, or shows the plain page if it can't run
   choose.js             what to show first, from the hash and random numbers; no imports, so boot.js can use it early
   start.js              null as written; the build puts each world's styles and each style's opening sky here, for boot.js
   sky.js                the sky's colours by the hour, per world and style
@@ -61,13 +61,14 @@ public/                 everything served to the browser (the Worker's static as
   rounakbera_resume.pdf the résumé, linked from the scroll icon; X-Robots-Tag noindex
   robots.txt            allow all; points at the sitemap
   sitemap.xml           the one page, with the photo as its image
-  favicon.ico           summer icon, for browsers that ask for /favicon.ico
+  favicon.ico           the head icon (32 px), for browsers that ask for /favicon.ico
   assets/
     portrait.jpg        320 px photo: the one image meant for search, and shown on the plain page
-    icons/              seasonal favicons: {spring,summer,autumn,winter}-{32,192}.png, -180.png apple-touch on parchment
+    icons/              favicons, drawn by icons.mjs: head-{32,192}.png, head-180.png the apple-touch icon, on the island's sky
 perf/                   the performance suite: run.mjs (loads in Chromium), mesh.mjs (the two meshers agree), serve.mjs (its test server)
 wasm/                   the mesher in Rust (src/lib.rs) and build.sh, which writes src/mesh-wasm.js
 build.mjs               the build (see above)
+icons.mjs               draws the favicons from the head model (run by hand; its output is committed)
 wrangler.jsonc          Cloudflare Workers config (static assets from public/, custom domain rounakbera.com)
 package.json            npm scripts: build, check, perf, dev, deploy
 AGENTS.md               this file
@@ -101,9 +102,9 @@ The built scripts are ES modules, so the page has to be served over HTTP. The so
 
 ## Search and favicon (owner's rules)
 
-- **Search results show the name and a one-liner.** The `<title>` is "Rounak Bera". The meta description (and `og:description`) is "senior software engineer · new york city": lowercase, a tag line rather than a sentence, no employer (owner). Open Graph and Twitter tags carry the title, the description and the photo.
+- **Search results show the name and a one-liner.** The `<title>` is "Rounak Bera". The meta description (and `og:description`) is "software engineer · new york city": lowercase, a tag line rather than a sentence, no employer (owner). Open Graph and Twitter tags carry the title, the description and the photo.
 - **The only image meant for search is the photo** (`assets/portrait.jpg`): the plain page's `img`, `og:image`, the `image` of the Person JSON-LD, and the image in `sitemap.xml`. Favicons stay crawlable, since search engines need them for the icon next to the result.
-- **Seasonal favicon:** pixel trees drawn on a 16×16 grid, one per season. The static links point at summer and `boot.js` swaps them for the current season.
+- **Favicon:** the voxel head, three-quarters on and a little from above, with its pale outline (owner; it replaced seasonal trees). `icons.mjs` draws it from the head model; run it after changing the head.
 
 ## Links
 
