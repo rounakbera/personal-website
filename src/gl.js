@@ -85,23 +85,22 @@ precision mediump float; void main(){}`;
 // ends and aD which way it faces (only the sides the cell has: the shape's side n is the cell's nth)
 const VW = COMMON + `
 layout(location=0) in vec4 aT0; layout(location=1) in vec4 aC; layout(location=2) in vec4 aM; layout(location=3) in vec4 aS; layout(location=4) in vec4 aD;
-uniform float uWave,uSea; uniform vec2 uFwd; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
+uniform float uWave; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
 void main(){
  vec4 aT=aT0; int ni=int(aT.w); float bot=0.; if(ni>=10){int j=ni-10; bot=aS[j]; ni=int(aD[j]); float t=aT.x; aT.xy=ni==0?vec2(1,t):ni==1?vec2(0,t):ni==4?vec2(t,1):vec2(t,0); aT.w=float(ni);}
  vec4 aP=vec4(aC.x+aT.x*aC.z,aT.z>.5?aC.w:bot,aC.y+aT.y*aC.z,aT.z); vec2 aQ=aC.xy+aC.z*.5; float aN=aT.w;
  float shore=aM.x,sea=aM.z; float h=0.;
-if(sea>1.5||aC.z>100.)h=0.;   // the city's ground stands still, and so does the sea's far plain
+if(sea>1.5)h=0.;   // the city's ground stands still
  else if(sea>.5){float a=sin(shore*.75+uT*1.1+sin(aQ.x*.11+aQ.y*.07)*1.6);float b=sin(aQ.x*.23+aQ.y*.31-uT*.8);h=(a*.8*smoothstep(0.,3.,shore)*smoothstep(30.,12.,shore)+b*.6)*uWave;}
  else h=sin(aM.y*.5-uT*2.)*.35*uWave;
- // the sea, and the city's ground, bend away with distance straight ahead (uFwd: the view's direction along the ground), so they meet the
- // sky in a straight line; each cell drops whole, by its middle, except the far plains, which bend
- h=floor(h+.5)*.5; float far=max(0.,dot(aC.z>100.?aP.xz:aQ,uFwd)-32.); float drop=floor(far*far*.0062*uSea*2.)/2.; vH=h;
+ h=floor(h+.5)*.5; float drop=0.; vH=h;
  float y=(aP.w>.5?aP.y+h:aP.y)-drop; vDrop=aP.w>.5?0.:aP.y;
  vec3 w=vec3(aP.x,y,aP.z); w.y+=intro(aQ); vW=w; vQ=aQ; vM=aM; vNi=int(aN); gl_Position=uVP*vec4(w,1.);}`;
 const FW = FRAG + `
 flat in vec2 vQ; flat in vec4 vM; in vec3 vW; flat in float vH; flat in int vNi; in float vDrop; out vec4 o;
-uniform vec3 uW[4]; uniform float uWE; uniform float uFoam; uniform vec3 uG[3];   // uG: the city's ground, street and two greys of roof
+uniform vec3 uW[4]; uniform float uWE; uniform float uFoam; uniform vec3 uG[3]; uniform vec2 uFwd; uniform float uCut;   // the sea and the city's ground are flat, and stop uCut ahead (uFwd: the view's way along the ground), so they meet the sky in a straight line   // uG: the city's ground, street and two greys of roof
 void main(){
+ if(uCut>0.&&dot(vW.xz,uFwd)>uCut)discard;
  vec3 n=vNi==2?vec3(0,1,0):vNi==0?vec3(1,0,0):vNi==1?vec3(-1,0,0):vNi==4?vec3(0,0,1):vec3(0,0,-1);
  float shore=vM.x,s=vM.y,sea=vM.z,acr=vM.w; vec3 c; float a=1.,e=uWE;
  vec2 q=vQ; float nz=h21(q);
@@ -137,11 +136,12 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
  c=mix(c,uStarC,st*max(0.,uNight*1.3-.3)*(.35+.65*h(k+5.))*smoothstep(.1,.9,uRise));   // they fade in with the world
  // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps. They rise up
  // with the world, the far rows first, and the sky darkens to the nearest row's tone toward the bottom, so the city stands on something
- // They stand on the horizon, where the city's ground meets the sky (uHz, in pixels up from the bottom), and the far rows a little higher.
+ // They stand on the horizon, where the city's ground meets the sky (uHz, in pixels up from the bottom), and the far rows a little higher,
+ // and stay put as the world turns, like a backdrop
  // uTall: 0 on a wide screen to 1 upright, where they're a little shorter
  
 #ifdef TOWN
- for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);vec2 p=vec2(g.x+floor(uYaw*sp)+9000.+f*37.,g.y-floor(uHz+uR.y*(.04-n*.04))+floor((1.-up0)*uR.y*.55));
+ for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);vec2 p=vec2(g.x+9000.+f*37.,g.y-floor(uHz+uR.y*(.04-n*.04))+floor((1.-up0)*uR.y*.55));
   float best=0.,win=0.,red=0.;
   for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id=floor(X/w),lx=X-id*w,r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),cl=.5+.5*sin(id*w*.021+f*2.1)*sin(id*w*.0083+f*4.7+1.);
    float top=floor(uR.y*(.02+cl*mix(.1,.07,n)+r1*r1*r1*mix(.1,.14,n))*mix(1.,.75,uTall)),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
@@ -176,7 +176,7 @@ const FBR = `#version 300 es
 precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];uniform int uN;out vec4 o;
 const vec2 O[12]=vec2[12](vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1),vec2(2,0),vec2(-2,0),vec2(0,2),vec2(0,-2),vec2(1,1),vec2(1,-1),vec2(-1,1),vec2(-1,-1));   // the icons' outline: one pixel out, then two
 float bay(vec2 p){int x=int(p.x)&1,y=int(p.y)&1;return x==y?(x==0?.1:.6):(x==0?.85:.35);}
-float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*3e4/(30008.-d*29992.);}   // depth, back to distance (main.js: near 8, far 30000)
+float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*900./(908.-d*892.);}
 void main(){vec2 u=gl_FragCoord.xy*uD;
 #ifdef BLOOM
  if(uMode<.5){vec3 c=texture(uX,u).rgb;float m=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b));o=vec4(c*smoothstep(.72,1.,m)*(.25+.75*smoothstep(.1,.5,m-n)),1.);}

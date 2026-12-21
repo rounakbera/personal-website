@@ -23,13 +23,19 @@ export function city(W, look) {
   // narrow streets two ways, with a bead of traffic in each lane: pale coming, red going
   each((x, z) => {
     const d = e(x, z), R = river(x, z); if (d < 0) { used[U(x, z)] = 1; return; }
-    const dry = R.d >= 0, i = road(x), j = road(z), st = !plaza(x, z) && (i < 2 || j < 2); for (let y = -1; y <= (dry ? 1 : -1); y++) m.set(x, y, z, y === 1 ? st ? ROAD : R.d < 1 ? PALE : t[0] : y === 0 ? t[1] : t[2]);   // only the top shows: the city all round hides the rest
+    const dry = R.d >= 0, i = road(x), j = road(z), st = !plaza(x, z) && (i < 2 || j < 2); for (let y = dry ? (R.d < 2.5 ? -5 : -1) : -5; y <= (dry ? 1 : -5); y++) m.set(x, y, z, y === 1 ? st ? ROAD : R.d < 1 ? PALE : t[0] : y === 0 ? t[1] : y > -5 && hash3(x, y, z, seed) > .86 ? paint[3] : t[2]);   // only the top shows, and the canal's walls: the city all round hides the rest
     if (!dry || R.d < 1 || st || d < 1) used[U(x, z)] = 1;
     if (st && R.d >= 1) { if (i < 2 && j > 1) m.set(x, 1, z, i ? LAMP : CREAM, .8, 3, (i ? -z : z) * 5 + hash(x, 3) * 255); else if (j < 2 && i > 1) m.set(x, 1, z, j ? LAMP : CREAM, .8, 3, (j ? -x : x) * 5 + hash(z, 4) * 255); }
   });
   for (const p of marks) block(p.x - 4, p.z - 4, p.x + 4, p.z + 4);
-  // a humped footbridge
-  each((x, z) => { const R = river(x, z), q = Math.abs(R.s - 10); if (Math.abs(R.a) > 5.5 || q > 2.2) return; const y = Math.abs(R.a) < 2.6 ? 3 : 2; m.set(x, y, z, t[1]); if (q > 1.4) m.set(x, y + 1, z, A2, .5, 4); used[U(x, z)] = 1; });
+  // the canal runs in sunk between walls, and goes under at both ends of the block: a wall with a sewer pipe's mouth in it
+  each((x, z) => { const R = river(x, z), d = e(x, z); if (R.d >= 0 || d < 0 || d >= 2) return; for (let y = -4; y <= 1; y++) { const r = Math.hypot(R.a, y + 2.4);
+    m.set(x, y, z, y === 1 ? t[0] : r < 2.3 ? INK : r < 3.1 ? (hash3(x, y, z, seed) > .7 ? '#5a6988' : STEEL) : t[2]); } used[U(x, z)] = 1; });
+  // and the pipe stands out of the wall a little, half under the water: a ring of steel, dark inside
+  each((x, z) => { const R = river(x, z), d = e(x, z); if (R.d >= 0 || d < 2 || d >= 4.5) return; for (let y = -4; y <= 1; y++) { const r = Math.hypot(R.a, y + 2.4); if (r >= 2.1 && r < 3) m.set(x, y, z, hash3(x, y, z, seed) > .75 ? '#5a6988' : STEEL); else if (r < 2.1 && d < 2.8) m.set(x, y, z, INK); } });
+  // a flat, worn road across it: patched and cracked, its kerbs broken here and there
+  each((x, z) => { const R = river(x, z), q = Math.abs(R.s - 10); if (Math.abs(R.a) > 5.5 || q > 2.2) return; used[U(x, z)] = 1; if (Math.abs(R.a) > 4.5) return; const k = hash3(x, 9, z, seed), edge = q > 1.6;
+    if (!(edge && k > .7)) m.set(x, 1, z, edge ? t[1] : k > .8 ? t[2] : k > .65 ? '#3a4466' : ROAD); if (R.d < 0) m.set(x, 0, z, t[2]); used[U(x, z)] = 1; });
 
   /* the blocks, filled edge to edge: tall at the back, stepping down toward the visitor, and low in front of a landmark */
   const PANE = t[2], GLOW = [CREAM, CREAM, WARM], tank = (x, y, z) => { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) m.set(x + a, y, z + b, INK); m.box(x, y + 1, z, x + 1, y + 2, z + 1, WOOD); m.set(x, y + 3, z, WOOD); };
