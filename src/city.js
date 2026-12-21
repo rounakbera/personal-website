@@ -1,4 +1,4 @@
-// The neon city: part Hong Kong, part New York, part Night City. Blocks packed wall to wall, a canal through the middle, more of it hanging upside down beneath.
+// The neon city: part Hong Kong, part New York, part Night City. Blocks packed wall to wall, a canal through the middle, set in a bigger, plainer city (groundCells in worlds.js).
 // A scheme is mostly walls: three plain tones t and four faded paints p (pink, green, cream, brick). Neon is kept for signs: a (with a pale a2), b and c. Then the canal's w and the sky.
 import { Model, rng, hash, hash3 } from './vox.js';
 import { CITY } from './styles.js';
@@ -23,13 +23,21 @@ export function city(W, look) {
   // narrow streets two ways, with a bead of traffic in each lane: pale coming, red going
   each((x, z) => {
     const d = e(x, z), R = river(x, z); if (d < 0) { used[U(x, z)] = 1; return; }
-    const dry = R.d >= 0, i = road(x), j = road(z), st = !plaza(x, z) && (i < 2 || j < 2); for (let y = -4; y <= (dry ? 1 : -1); y++) m.set(x, y, z, y === 1 ? st ? ROAD : R.d < 1 ? PALE : t[0] : y === 0 ? t[1] : t[2]);
+    const dry = R.d >= 0, i = road(x), j = road(z), st = !plaza(x, z) && (i < 2 || j < 2); for (let y = dry ? (R.d < 2.5 ? -5 : -1) : -5; y <= (dry ? 1 : -5); y++) m.set(x, y, z, y === 1 ? st ? ROAD : R.d < 1 ? PALE : t[0] : y === 0 ? t[1] : y > -5 && hash3(x, y, z, seed) > .86 ? paint[3] : t[2]);   // only the top shows, and the canal's walls: the city all round hides the rest
     if (!dry || R.d < 1 || st || d < 1) used[U(x, z)] = 1;
     if (st && R.d >= 1) { if (i < 2 && j > 1) m.set(x, 1, z, i ? LAMP : CREAM, .8, 3, (i ? -z : z) * 5 + hash(x, 3) * 255); else if (j < 2 && i > 1) m.set(x, 1, z, j ? LAMP : CREAM, .8, 3, (j ? -x : x) * 5 + hash(z, 4) * 255); }
   });
   for (const p of marks) block(p.x - 4, p.z - 4, p.x + 4, p.z + 4);
-  // a humped footbridge
-  each((x, z) => { const R = river(x, z), q = Math.abs(R.s - 10); if (Math.abs(R.a) > 5.5 || q > 2.2) return; const y = Math.abs(R.a) < 2.6 ? 3 : 2; m.set(x, y, z, t[1]); if (q > 1.4) m.set(x, y + 1, z, A2, .5, 4); used[U(x, z)] = 1; });
+  // the canal runs in sunk between walls, and goes under at both ends of the block: a wall with a sewer pipe's mouth in it
+  const MUD = '#5a6988';
+  each((x, z) => { const R = river(x, z), d = e(x, z); if (R.d >= 0 || d < 0 || d >= 2) return; for (let y = -4; y <= 1; y++) { const r = Math.hypot(R.a, y + 1.2);
+    m.set(x, y, z, y === 1 && r >= 4.4 ? t[0] : r < 3.3 ? INK : r < 4.4 ? (hash3(x, y, z, seed) > .7 ? MUD : STEEL) : t[2]); } used[U(x, z)] = 1; });
+  // and the pipe stands out of the wall, its top above the street: a ring of steel with a rim, dark inside
+  each((x, z) => { const R = river(x, z), d = e(x, z); if (R.d >= 0 || d < 2 || d >= 6) return; const rim = d < 3; for (let y = -4; y <= 4; y++) { const r = Math.hypot(R.a, y + 1.2);
+    if (r >= 3.1 && r < (rim ? 4.6 : 4.2)) m.set(x, y, z, rim ? PALE : hash3(x, y, z, seed) > .75 ? MUD : STEEL); else if (r < 3.1 && d < 4) m.set(x, y, z, INK); } });
+  // a flat, worn road across it: patched and cracked, its kerbs broken here and there
+  each((x, z) => { const R = river(x, z), q = Math.abs(R.s - 10); if (Math.abs(R.a) > 5.5 || q > 2.2) return; used[U(x, z)] = 1; if (Math.abs(R.a) > 4.5) return; const k = hash3(x, 9, z, seed), edge = q > 1.6;
+    if (!(edge && k > .7)) m.set(x, 1, z, edge ? t[1] : k > .8 ? t[2] : k > .65 ? '#3a4466' : ROAD); if (R.d < 0) m.set(x, 0, z, t[2]); used[U(x, z)] = 1; });
 
   /* the blocks, filled edge to edge: tall at the back, stepping down toward the visitor, and low in front of a landmark */
   const PANE = t[2], GLOW = [CREAM, CREAM, WARM], tank = (x, y, z) => { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) m.set(x + a, y, z + b, INK); m.box(x, y + 1, z, x + 1, y + 2, z + 1, WOOD); m.set(x, y + 3, z, WOOD); };
@@ -76,11 +84,6 @@ export function city(W, look) {
   };
   marks.forEach((p, i) => { m.cur = i + 1; p.y = 2; p.h = MAKE[kinds[i]](p.x, 2, p.z); }); m.cur = 0;
 
-  /* beneath: the block's roots, towers hanging head down with their own lights */
-  for (let cx = -27; cx < 27; cx += 6) for (let cz = -27; cz < 27; cz += 6) {
-    const X = cx + 2.5, Z = cz + 2.5, q = Math.max(Math.abs(X), Math.abs(Z)) / 27, k = hash(cx, cz, seed), dep = Math.round((1 - q ** 1.7) * 24 * (.5 + k * .7)); if (dep < 2 || e(cx, cz) < 1 || e(cx + 5, cz + 5) < 1) continue;
-    const lo = Math.max(-30, -4 - dep), g = k > .6 ? 1 : 0; tower(m, cx + g, cz + g, cx + 5 - g, cz + 5 - g, lo, -5, k * 20 % 2 | 0, [t[0], t[1], paint[3], t[0], paint[0]][k * 17 % 5 | 0], PANE, GLOW, seed + cx, .35); m.box(cx + 2, lo - 1, cz + 2, cx + 3, lo - 1, cz + 3, k > .5 ? A : B, .8);
-  }
   return { river, e, P };
 }
 
