@@ -11,9 +11,9 @@ const Q = Math.SQRT1_2;
 // Only the sides a cell has are drawn: they're listed first (aS where each ends, aD which way it faces), and the cells are sorted by how
 // many they have, so each count is one draw of just that many (groups: [sides, first cell, cells])
 export const packCells = (cells) => {
-  const F = [0, 1, 4, 5], has = cells.map((c) => [0, 1, 2, 3].filter((j) => c.sides[j] != null)), at = cells.map((_, i) => i).sort((a, b) => has[b].length - has[a].length);
+  const F = [0, 1, 4, 5], has = cells.map((c) => [0, 1, 2, 3].filter((j) => c.sides[j] != null)), up = cells.map((c) => c.sea < .5), at = cells.map((_, i) => i).sort((a, b) => up[a] - up[b] || has[b].length - has[a].length);
   const v = new Float32Array(cells.length * 16), groups = [];
-  at.forEach((i, n) => { const c = cells[i], h = has[i], k = h.length, g = groups.at(-1); if (g?.[0] === k) g[2]++; else groups.push([k, n, 1]);
+  at.forEach((i, n) => { const c = cells[i], h = has[i], k = h.length, g = groups.at(-1); if (g?.[0] === k && g[3] === up[i]) g[2]++; else groups.push([k, n, 1, up[i]]);
     v.set([c.x, c.z, c.w, c.y, c.shore, c.s, c.sea, c.acr, ...[0, 1, 2, 3].map((q) => (q < k ? c.sides[h[q]] : 0)), ...[0, 1, 2, 3].map((q) => (q < k ? F[h[q]] : 0))], n * 16); });
   return { v, groups };
 };

@@ -85,34 +85,41 @@ precision mediump float; void main(){}`;
 // ends and aD which way it faces (only the sides the cell has: the shape's side n is the cell's nth)
 const VW = COMMON + `
 layout(location=0) in vec4 aT0; layout(location=1) in vec4 aC; layout(location=2) in vec4 aM; layout(location=3) in vec4 aS; layout(location=4) in vec4 aD;
-uniform float uWave; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
+uniform float uWave,uFade; flat out vec2 vQ; flat out vec4 vM; out vec3 vW; flat out float vH; flat out int vNi; out float vDrop;
 void main(){
  vec4 aT=aT0; int ni=int(aT.w); float bot=0.; if(ni>=10){int j=ni-10; bot=aS[j]; ni=int(aD[j]); float t=aT.x; aT.xy=ni==0?vec2(1,t):ni==1?vec2(0,t):ni==4?vec2(t,1):vec2(t,0); aT.w=float(ni);}
  vec4 aP=vec4(aC.x+aT.x*aC.z,aT.z>.5?aC.w:bot,aC.y+aT.y*aC.z,aT.z); vec2 aQ=aC.xy+aC.z*.5; float aN=aT.w;
  float shore=aM.x,sea=aM.z; float h=0.;
-if(sea>1.5)h=0.;   // the city's ground stands still
+if(sea>1.5||shore<-.5)h=0.;   // the city's ground stands still, and so do the lids
  else if(sea>.5){float a=sin(shore*.75+uT*1.1+sin(aQ.x*.11+aQ.y*.07)*1.6);float b=sin(aQ.x*.23+aQ.y*.31-uT*.8);h=(a*.8*smoothstep(0.,3.,shore)*smoothstep(30.,12.,shore)+b*.6)*uWave;}
  else h=sin(aM.y*.5-uT*2.)*.35*uWave;
  h=floor(h+.5)*.5; float drop=0.; vH=h;
  float y=(aP.w>.5?aP.y+h:aP.y)-drop; vDrop=aP.w>.5?0.:aP.y;
- vec3 w=vec3(aP.x,y,aP.z); w.y+=intro(aQ); vW=w; vQ=aQ; vM=aM; vNi=int(aN); gl_Position=uVP*vec4(w,1.);}`;
+ // (the sea and the city's ground are drawn with uIn at 1, so they stay put as the land rises up through them)
+ vec3 w=vec3(aP.x,y,aP.z); w.y+=intro(aQ); vW=w; vQ=aQ; vM=aM; vNi=int(aN); gl_Position=uVP*vec4(w,1.);
+ if(shore<-.5&&uFade>=1.)gl_Position=vec4(0,0,-2,1);}`;   // the lid, once the land is up: nothing to draw
 const FW = FRAG + `
 flat in vec2 vQ; flat in vec4 vM; in vec3 vW; flat in float vH; flat in int vNi; in float vDrop; out vec4 o;
-uniform vec3 uW[4]; uniform float uWE; uniform float uFoam; uniform vec3 uG[3]; uniform vec2 uFwd; uniform float uCut;   // the sea and the city's ground are flat, and stop uCut ahead (uFwd: the view's way along the ground), so they meet the sky in a straight line   // uG: the city's ground, street and two greys of roof
+uniform vec3 uW[4]; uniform float uWE; uniform float uFoam; uniform vec3 uG[3]; uniform vec2 uFwd; uniform float uCut,uFade;   // uG: the city's ground, street and two greys of roof
 void main(){
+ // The sea and the city's ground are flat and behave as if they went on for ever, but end in a straight line a little below where
+ // their true horizon would be, so it moves only as the camera turns, not as it nears or rises: they stop uCut ahead of the middle
+ // (uFwd: the view's way along the ground), which main.js works out each frame from that angle. They don't rise in: they fade in,
+ // and a lid (shore -1) covers the hole the land leaves until the land is up beneath it.
  if(uCut>0.&&dot(vW.xz,uFwd)>uCut)discard;
+ if(vM.z>.5&&uFade<1.&&(h21(floor(gl_FragCoord.xy)+.5)>smoothstep(.02,.25,uFade)||vM.x<-.5&&clamp(uFade*1.9-min(length(vW.xz),50.)/45.*.9,0.,1.)>.995))discard;
  vec3 n=vNi==2?vec3(0,1,0):vNi==0?vec3(1,0,0):vNi==1?vec3(-1,0,0):vNi==4?vec3(0,0,1):vec3(0,0,-1);
  float shore=vM.x,s=vM.y,sea=vM.z,acr=vM.w; vec3 c; float a=1.,e=uWE;
  vec2 q=vQ; float nz=h21(q);
  if(sea>1.5){ // the city all round: plain and grey
-  c=shore<.5?uG[0]:mix(uG[1],uG[2],s); e=0.;
+  c=shore<-.5?uG[1]:shore<.5?uG[0]:mix(uG[1],uG[2],s); e=0.;
  } else if(vNi!=2&&vW.y<-1.&&sea<.5){ // the river pouring off the edge
   float st=h21(vec2(floor(dot(q,vec2(1.,-1.))),floor(vW.y+uT*13.)*.37)); c=st>.8?uW[2]:st>.4?uW[1]:uW[0]; a=smoothstep(-22.,-14.,vW.y+st*3.)>.5?1.:0.; if(a<.5)discard;
  } else if(sea>.5){
   c=shore<2.5?uW[1]:shore<26.+(nz-.5)*5.?uW[0]:uW[3]; // three plain depths
   float ph=sin(shore*.75+uT*1.1+sin(q.x*.11+q.y*.07)*1.6);
   float f=step(.93-nz*.25,ph)*step(shore,2.6)+step(shore,1.1)*step(.45,h21(q+floor(uT*1.2+nz*3.)));
-  float cr=step(.982,h21(floor(q/vec2(4.,1.5))+floor(uT*.5+nz*.2)))*step(shore,60.); c=mix(c,uW[2],min(1.,f)); if(f<.5&&cr>.5)c=shore>26.?uW[0]:uW[1];
+  float cr=step(.982,h21(floor(q/vec2(4.,1.5))+floor(uT*.5+nz*.2)))*step(shore,60.); c=mix(c,uW[2],min(1.,f)); if(f<.5&&cr>.5)c=shore>26.?uW[0]:uW[1]; if(shore<-.5)c=uW[0];
   
  } else {
   float lane=floor(acr); float k=h21(vec2(lane,floor((s-uT*(5.+h21(vec2(lane,3.))*3.))/4.))); c=k>.82?uW[2]:k>.45?uW[1]:uW[0];
@@ -121,11 +128,11 @@ void main(){
  c=lin(c); if(sea>.5&&sea<1.5)n=vec3(0,1,0); float nl=max(dot(n,uSun),0.),sh=shade(vW,n);
  vec3 r=c*(mix(uGndC,uSkyC,n.y*.5+.5)+uSunC*nl*sh)+c*e*(.6+.7*uNight);
  vec3 v=normalize(uEye-vW); float gl=0.*step(.93,h21(q+floor(uT*2.+nz*4.)*.17))*pow(max(dot(reflect(-uSun,n),v),0.),6.); r+=uSunC*gl*sh*.8;
- o=vec4(outc(r),a);}`;
+ o=vec4(outc(r),vM.z>.5?.9:a);}`;   // .9: the sea and the city's ground, for the haze in the final pass
 const VS2 = `#version 300 es
 void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,.9999,1.);}`;
 const FSKY = `#version 300 es
-precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown,uRise,uTall,uHz; uniform vec3 uStarC; out vec4 o;   // uRise: 0 to 1 as the world arrives, back to 0 as it goes
+precision highp float; uniform vec3 uA,uB,uC; uniform vec2 uR; uniform float uLow,uPx,uNight,uT,uYaw,uPit,uStar,uTown,uRise,uTall,uHz; uniform vec3 uTurn; uniform vec3 uStarC; out vec4 o;   // uRise: 0 to 1 as the world arrives, back to 0 as it goes
 float h(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float b4(vec2 p){int x=int(p.x)&3,y=int(p.y)&3;int b[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);return float(b[y*4+x])/16.-.5;}
 void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCoord.y-uLow)/uR.y;float n=26.;y=clamp(floor(y*8.+b4(g)*.9)/7.,0.,1.);
@@ -137,11 +144,12 @@ void main(){vec2 g=floor((gl_FragCoord.xy-vec2(0.,uLow))/uPx);float y=(gl_FragCo
  // the city has more of itself far off: five rows of towers, each nearer one lower, wider and darker, rising and falling in clumps. They rise up
  // with the world, the far rows first, and the sky darkens to the nearest row's tone toward the bottom, so the city stands on something
  // They stand on the horizon, where the city's ground meets the sky (uHz, in pixels up from the bottom), and the far rows a little higher,
- // and stay put as the world turns, like a backdrop
+ // and turn with the world as things that far would: by their distance (far) over that plus the camera's from the middle, so the
+ // far rows turn the most (uTurn: the turn in pixels, the camera's distance from the middle, the horizon's beyond it)
  // uTall: 0 on a wide screen to 1 upright, where they're a little shorter
  
 #ifdef TOWN
- for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);vec2 p=vec2(g.x+9000.+f*37.,g.y-floor(uHz+uR.y*(.04-n*.04))+floor((1.-up0)*uR.y*.55));
+ for(int i=0;i<5;i++){float f=float(i),n=f/4.,w=9.+f*2.,sp=300.+f*130.;float up0=smoothstep(f*.08,.6+f*.08,uRise);float far=uTurn.z*(1.+(1.-n)*2.5);vec2 p=vec2(g.x+9000.+f*37.+floor(uTurn.x*far/(far+uTurn.y)),g.y-floor(uHz+uR.y*(.04-n*.04))+floor((1.-up0)*uR.y*.55));
   float best=0.,win=0.,red=0.;
   for(int j=0;j<2;j++){float o=float(j),X=p.x+o*floor(w*.55),id=floor(X/w),lx=X-id*w,r1=h(vec2(id,11.+f*3.+o)),r2=fract(r1*17.3),r3=fract(r1*71.7),cl=.5+.5*sin(id*w*.021+f*2.1)*sin(id*w*.0083+f*4.7+1.);
    float top=floor(uR.y*(.02+cl*mix(.1,.07,n)+r1*r1*r1*mix(.1,.14,n))*mix(1.,.75,uTall)),a=floor(r2*2.5),e=w-floor(r3*2.5),mid=floor((a+e)*.5),dx=abs(lx-mid),hw=(e-a)*.5;
@@ -173,7 +181,7 @@ void main(){float q=aR.y*6.28,p=fract(uT*aR.x+aR.y*7.),r=fract(aR.y*37.),sz=uSz*
 const FP = COMMON + `flat in vec3 vC;out vec4 o;void main(){o=vec4(outc(vC),.4);}`;   // .4: no outline round anything this small
 // the lit parts of a scene, blurred, for bloom
 const FBR = `#version 300 es
-precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];uniform int uN;out vec4 o;
+precision highp float;precision highp sampler2D;uniform sampler2D uX;uniform vec2 uD;uniform float uMode,uAmt,uLine;uniform sampler2D uB,uZ;uniform vec3 uPal[33];uniform int uN;uniform float uHzY,uBand;uniform vec3 uHzC;out vec4 o;
 const vec2 O[12]=vec2[12](vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1),vec2(2,0),vec2(-2,0),vec2(0,2),vec2(0,-2),vec2(1,1),vec2(1,-1),vec2(-1,1),vec2(-1,-1));   // the icons' outline: one pixel out, then two
 float bay(vec2 p){int x=int(p.x)&1,y=int(p.y)&1;return x==y?(x==0?.1:.6):(x==0?.85:.35);}
 float z(vec2 u){float d=texture(uZ,u).r*2.-1.;return 2.*8.*900./(908.-d*892.);}
@@ -187,6 +195,9 @@ void main(){vec2 u=gl_FragCoord.xy*uD;
   if(abs(s.a-.5)>.02){float a=0.,b=0.,d0=z(u);for(int i=0;i<12;i++){vec2 q=u+uD*O[i];if(abs(texture(uX,q).a-.5)<.02&&z(q)<d0){if(i<4)a=1.;else b=1.;}}if(a+b>0.){o=vec4(a>0.?uPal[6]:uPal[0],1.);return;}}   // icons wear a white one, with a dark one round that
  vec3 gw=texture(uB,u).rgb*uAmt;if(abs(s.a-.15)<.02){o=vec4(s.rgb,1.);return;}if(s.a<.2){float q=max(gw.r,max(gw.g,gw.b));o=vec4(s.rgb+(q>.02?gw/q*floor(q*9.+bay(gl_FragCoord.xy))/9.:vec3(0.)),1.);return;}vec3 c=s.rgb+gw*.5;
   if(s.a>.6){float d=z(u),m=0.;m=max(m,z(u+vec2(uD.x,0.))-d);m=max(m,z(u-vec2(uD.x,0.))-d);m=max(m,z(u+vec2(0.,uD.y))-d);m=max(m,z(u-vec2(0.,uD.y))-d);if(m>uLine)c=s.a<.8?vec3(.35,.41,.53):c*.52;}
+  // a haze over the sea's or the city's last stretch before its edge (uHzY), in the colour just above it, dithered in: as fog
+  // hides the end of the ground in a game, without costing the water shader anything
+  if(abs(s.a-.9)<.02){float k=(gl_FragCoord.y-uHzY)/uBand+1.;if(k>0.){ivec2 i=ivec2(gl_FragCoord.xy)&3;int x=i.x^i.y;float t=float((x&1)<<3|(i.y&1)<<2|(x&2)|(i.y&2)>>1);if(k*k*(3.-2.*k)>(t+.5)/16.)c=uHzC;}}
   vec3 b=c;float bd=9.;for(int i=0;i<uN;i++){vec3 e=uPal[i]-c;float rm=(uPal[i].r+c.r)*.5;float k=(2.+rm)*e.r*e.r+4.*e.g*e.g+(3.-rm)*e.b*e.b;if(k<bd){bd=k;b=uPal[i];}}
   o=vec4(b,1.);}
 #endif
@@ -242,12 +253,13 @@ export function Renderer(cv) {
     gl.bindBuffer(gl.ARRAY_BUFFER, cellShape); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(s.flat()), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cellIx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 3, 4].flatMap((f) => [0, 1, 2, 0, 2, 3].map((k) => f * 4 + k))), gl.STATIC_DRAW);
   }
-  // v: sixteen numbers per cell, in groups by how many sides they have (packCells() in world.js); one vertex array per group
+  // v: sixteen numbers per cell, in groups by whether they rise in with the land and how many sides they have (packCells() in
+  // world.js); one vertex array per group
   const uploadWater = ({ v, groups }) => {
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
-    const draws = groups.map(([k, first, n]) => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, cellShape); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cellIx);
+    const draws = groups.map(([k, first, n, up]) => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, cellShape); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cellIx);
       gl.bindBuffer(gl.ARRAY_BUFFER, b); for (let l = 1; l < 5; l++) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 64, first * 64 + (l - 1) * 16); gl.vertexAttribDivisor(l, 1); }
-      return { vao, count: 6 * (k + 1), n }; });
+      return { vao, count: 6 * (k + 1), n, up }; });
     gl.bindVertexArray(null); return { draws, n: v.length / 16, free() { draws.forEach((d) => gl.deleteVertexArray(d.vao)); gl.deleteBuffer(b); } };
   };
   let speckB = null; const speck = (() => {
@@ -284,8 +296,9 @@ export function Renderer(cv) {
     use(PM, { ...g, uSh: 0, uLm: S.lm });
     const draw = (o) => { use(PM, { uM: o.m, uWorld: o.world ? 1 : 0, uFill: o.fill || 0, uFlat: o.flat || 0, uBlock: o.block ? 1 : 0, uGrad: o.grad || [0, 0], uAlpha: o.ghost ? .15 : o.icon ? .5 : o.block ? .55 : o.line === false ? .4 : o.rim ? .7 : 1 }); gl.bindVertexArray(o.mesh.vao); gl.drawElements(gl.TRIANGLES, o.mesh.n, gl.UNSIGNED_INT, 0); };
     for (const o of objs) if (!o.top) draw(o);
+    // the sea and the city's ground are drawn with uIn at 1 while the intro runs, so they don't rise in (uFade: its own progress)
     if (water && water.mesh.n && done('water')) {
-      use(P.water, { ...g, ...water.u, uSh: 0 }); for (const d of water.mesh.draws) { gl.bindVertexArray(d.vao); gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, d.n); }
+      use(P.water, { ...g, ...water.u, uSh: 0, uFade: g.uIn }); let up = true; for (const d of water.mesh.draws) { if (d.up !== up && g.uIn < 1) { up = d.up; gl.uniform1f(P.water.u.uIn.l, up ? g.uIn : 1); } gl.bindVertexArray(d.vao); gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, d.n); }
     }
     // snow and leaves leave no depth, so the portrait, name and icons always cover them; they come after the water, or it would paint them out
     if (specks && done('speck')) { use(P.speck, { ...g, ...specks }); gl.bindVertexArray(speck); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, specks.n); gl.depthMask(true); use(PM, {}); }
@@ -297,7 +310,7 @@ export function Renderer(cv) {
     const glow = S.bloom > .004 && done('bloom'); if (glow) { pass(a.f, a.w, a.h, tex, 0); pass(b.f, a.w, a.h, a.t, 1); pass(a.f, a.w, a.h, b.t, 2); }   // bloom only shows at night
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, a.t); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, ms); gl.activeTexture(gl.TEXTURE0);
     // uN: the palette's size, a uniform so the search isn't unrolled, which made the pass slower to compile
-    use(P.post, { uB: 1, uZ: 2, uLine: 3.2, uN: 33, uPal: S.pal || PAL }); pass(null, W, H, tex, 3, glow ? S.bloom : 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+    use(P.post, { uB: 1, uZ: 2, uLine: 3.2, uN: 33, uPal: S.pal || PAL, uHzY: 1e9, uBand: 1, uHzC: [0, 0, 0], ...S.haze }); pass(null, W, H, tex, 3, glow ? S.bloom : 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
   };
   return { upload, palOf, uploadWater, uploadSpecks, size, frame, want, ready, done, gl };
 }
